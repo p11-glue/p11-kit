@@ -3414,8 +3414,21 @@ p11_rpc_buffer_get_mechanism (p11_buffer *buffer,
 		}
 	}
 
-	if (serializer == NULL)
+	if (serializer == NULL) {
+		/*
+		 * A standard mechanism missing from the table has a
+		 * parameter layout this file cannot decode, and
+		 * p11_rpc_buffer_add_mechanism () never encodes one for
+		 * it.  Passing the raw bytes on would hand the module a
+		 * parameter structure whose pointers the peer chose.
+		 * Vendor mechanisms keep the opaque parameter they have
+		 * today, their layout not being ours to know.
+		 */
+		if (mech->mechanism < CKM_VENDOR_DEFINED)
+			return false;
+
 		serializer = &p11_rpc_byte_array_mechanism_serializer;
+	}
 
 	if (!serializer->decode (buffer, offset, mech->pParameter,
 				 &mech->ulParameterLen))
