@@ -49,6 +49,7 @@
 #include "x509.h"
 
 #include <assert.h>
+#include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -761,11 +762,26 @@ p11_enumerate_comment (p11_enumerate *ex,
 {
 	char *comment;
 	char *label;
+	char *p;
 
 	if (!(ex->flags & P11_EXTRACT_COMMENT))
 		return NULL;
 
 	label = extract_label (ex);
+
+	/*
+	 * The label comes from the certificate, so keep it on the
+	 * comment line and don't let it look like PEM armor.
+	 */
+	if (label) {
+		for (p = label; *p != '\0'; p++) {
+			if (isascii (*p) && iscntrl (*p))
+				*p = ' ';
+		}
+		while ((p = strstr (label, "-----")) != NULL)
+			*p = '_';
+	}
+
 	if (!asprintf (&comment, "%s# %s\n",
 	               first ? "" : "\n",
 	               label ? label : ""))
