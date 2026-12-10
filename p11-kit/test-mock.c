@@ -1954,8 +1954,7 @@ test_generate_key_pair_pqc (void)
 		};
 		CK_ATTRIBUTE priv_attrs[] = {
 			{ CKA_LABEL, label, strlen (label) },
-			{ CKA_KEY_TYPE, &key_type, sizeof (key_type) },
-			{ CKA_PARAMETER_SET, &param_set, sizeof (param_set) }
+			{ CKA_KEY_TYPE, &key_type, sizeof (key_type) }
 		};
 		CK_ULONG got_param_set = 0;
 		CK_KEY_TYPE got_key_type = 0;
@@ -1969,7 +1968,7 @@ test_generate_key_pair_pqc (void)
 		module = setup_mock_module (&session);
 
 		rv = (module->C_GenerateKeyPair) (session, &mech,
-		                                  pub_attrs, 3, priv_attrs, 3,
+		                                  pub_attrs, 3, priv_attrs, 2,
 		                                  &pub_object, &priv_object);
 		assert (rv == CKR_OK);
 
@@ -2013,7 +2012,6 @@ test_generate_key_pair_pqc (void)
 		CK_ATTRIBUTE priv_attrs[] = {
 			{ CKA_LABEL, label, strlen (label) },
 			{ CKA_KEY_TYPE, &key_type, sizeof (key_type) },
-			{ CKA_PARAMETER_SET, &param_set, sizeof (param_set) },
 			{ CKA_DECAPSULATE, &decap, sizeof (decap) }
 		};
 		CK_ULONG got_param_set = 0;
@@ -2034,7 +2032,7 @@ test_generate_key_pair_pqc (void)
 		module = setup_mock_module (&session);
 
 		rv = (module->C_GenerateKeyPair) (session, &mech,
-		                                  pub_attrs, 4, priv_attrs, 4,
+		                                  pub_attrs, 4, priv_attrs, 3,
 		                                  &pub_object, &priv_object);
 		assert (rv == CKR_OK);
 
@@ -2071,8 +2069,7 @@ test_generate_key_pair_pqc (void)
 		};
 		CK_ATTRIBUTE priv_attrs[] = {
 			{ CKA_LABEL, label, strlen (label) },
-			{ CKA_KEY_TYPE, &key_type, sizeof (key_type) },
-			{ CKA_PARAMETER_SET, &param_set, sizeof (param_set) }
+			{ CKA_KEY_TYPE, &key_type, sizeof (key_type) }
 		};
 		CK_ULONG got_param_set = 0;
 		CK_KEY_TYPE got_key_type = 0;
@@ -2084,7 +2081,7 @@ test_generate_key_pair_pqc (void)
 		module = setup_mock_module (&session);
 
 		rv = (module->C_GenerateKeyPair) (session, &mech,
-		                                  pub_attrs, 3, priv_attrs, 3,
+		                                  pub_attrs, 3, priv_attrs, 2,
 		                                  &pub_object, &priv_object);
 		assert (rv == CKR_OK);
 
