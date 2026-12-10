@@ -395,12 +395,6 @@ get_templates (const char *label,
 			goto error;
 		}
 		pub = tmp;
-		tmp = p11_attrs_build (priv, &attr_parameter_set, NULL);
-		if (tmp == NULL) {
-			p11_message (_("failed to allocate memory"));
-			goto error;
-		}
-		priv = tmp;
 		break;
 	default:
 		p11_message (_("unkwnown mechanism type in %s"), __func__);
