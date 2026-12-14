@@ -252,6 +252,33 @@ test_oid (void)
 }
 
 static void
+test_oid_digits (void)
+{
+	/* Every decimal digit, and the PKCS #9 emailAddress OID */
+	const char *output = "[p11-kit-object-v1]\n"
+	                    "class: data\n"
+	                    "object-id: 1.2.3.4.5.6.7.8.9.10\n\n"
+	                    "[p11-kit-object-v1]\n"
+	                    "class: data\n"
+	                    "object-id: 1.2.840.113549.1.9.1\n\n";
+
+	CK_ATTRIBUTE attrs1[] = {
+		{ CKA_CLASS, &data, sizeof (data) },
+		{ CKA_OBJECT_ID, "\x06\x09\x2a\x03\x04\x05\x06\x07\x08\x09\x0a", 11 },
+		{ CKA_INVALID },
+	};
+
+	CK_ATTRIBUTE attrs2[] = {
+		{ CKA_CLASS, &data, sizeof (data) },
+		{ CKA_OBJECT_ID, "\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x09\x01", 11 },
+		{ CKA_INVALID },
+	};
+
+	check_read_success (output, (attrs1, attrs2, NULL));
+	check_write_success (output, (attrs1, attrs2, NULL));
+}
+
+static void
 test_constant (void)
 {
 	const char *output = "[p11-kit-object-v1]\n"
@@ -615,6 +642,7 @@ main (int argc,
 	p11_test (test_number, "/persist/number");
 	p11_test (test_bool, "/persist/bool");
 	p11_test (test_oid, "/persist/oid");
+	p11_test (test_oid_digits, "/persist/oid-digits");
 	p11_test (test_constant, "/persist/constant");
 	p11_test (test_unknown, "/persist/unknown");
 	p11_test (test_multiple, "/persist/multiple");
