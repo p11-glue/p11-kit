@@ -373,9 +373,13 @@ proto_read_ulong_array (p11_rpc_message *msg, CK_ULONG_PTR arr,
 
 	*len = num;
 
-	/* If not valid, then just the length is encoded, this can signify CKR_BUFFER_TOO_SMALL */
+	/*
+	 * If not valid, then just the length is encoded, this can signify CKR_BUFFER_TOO_SMALL.
+	 * A buffer of zero items is sent the same way as no buffer, so an empty result
+	 * comes back without an array even when the caller passed one: any buffer holds it.
+	 */
 	if (!valid) {
-		if (arr)
+		if (arr && num != 0)
 			return CKR_BUFFER_TOO_SMALL;
 		else
 			return CKR_OK;

@@ -609,6 +609,31 @@ test_get_slot_list_no_device (void *module)
 	teardown_mock_module (rpc_module);
 }
 
+static void
+test_get_slot_list_empty_buffer (void *module)
+{
+	CK_FUNCTION_LIST_PTR rpc_module;
+	CK_SLOT_ID slot_list[1];
+	CK_ULONG count;
+	CK_RV rv;
+
+	rpc_module = setup_test_rpc_module (&test_normal_vtable,
+	                                    module, NULL);
+
+	/* A buffer of zero slots is large enough when there are none */
+	count = 0;
+	rv = (rpc_module->C_GetSlotList) (CK_TRUE, slot_list, &count);
+	assert_num_eq (CKR_OK, rv);
+	assert_num_eq (0, count);
+
+	count = 0;
+	rv = (rpc_module->C_GetSlotList) (CK_FALSE, slot_list, &count);
+	assert_num_eq (CKR_OK, rv);
+	assert_num_eq (0, count);
+
+	teardown_mock_module (rpc_module);
+}
+
 static void *
 invoke_in_thread (void *arg)
 {
@@ -994,6 +1019,7 @@ main (int argc,
 	p11_testx (test_transport_bad_contents, &mock_module_no_slots, "/rpc/transport-bad-contents");
 	p11_testx (test_get_info_stand_in, &mock_module_no_slots, "/rpc/get-info-stand-in");
 	p11_testx (test_get_slot_list_no_device, &mock_module_no_slots, "/rpc/get-slot-list-no-device");
+	p11_testx (test_get_slot_list_empty_buffer, &mock_module_v3_no_slots, "/rpc/get-slot-list-empty-buffer");
 	p11_testx (test_simultaneous_functions, &mock_module_no_slots, "/rpc/simultaneous-functions");
 	p11_testx (test_mechanism_unsupported, &mock_module, "/rpc/mechanism-unsupported");
 	p11_test (test_mechanism_value_flat, "/rpc/mechanism-value-flat");
