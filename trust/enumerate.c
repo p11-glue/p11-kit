@@ -37,6 +37,7 @@
 #define P11_DEBUG_FLAG P11_DEBUG_TOOL
 
 #include "attrs.h"
+#include "buffer.h"
 #include "constants.h"
 #include "debug.h"
 #include "oid.h"
@@ -511,6 +512,410 @@ blocklist_load (p11_enumerate *ex)
 	return false;
 }
 
+/*
+ * Sorted iteration for extraction.
+ *
+ * The order in which modules, tokens and objects are enumerated is
+ * not defined, and differs between hosts even for the same set of
+ * certificates.  To make extracted bundles and directories come out
+ * the same every time, p11_enumerate_next() first collects every
+ * matching object, sorts them, and only then hands them out one by
+ * one.  This means all the objects are held in memory at once, which
+ * is the price of a deterministic order.
+ *
+ * Certificates sort by the DER encoding of their subject name, then
+ * their issuer name, then the certificate itself.  The names are
+ * taken from the certificate rather than from attributes such as
+ * CKA_SUBJECT, which a module might not provide, or CKA_LABEL, which
+ * depends on where the certificate was loaded from.  Any remaining
+ * ties are broken by comparing the rest of the object state that can
+ * affect the output (attributes, attached extensions and purposes),
+ * so that two objects only compare equal if they would be extracted
+ * identically anyway.
+ */
+
+typedef struct {
+	CK_OBJECT_CLASS klass;
+	CK_ATTRIBUTE *attrs;
+	asn1_node cert_asn;
+	const unsigned char *cert_der;
+	size_t cert_len;
+	p11_dict *attached;
+	p11_array *purposes;
+
+	/* Sort keys, pointing into cert_der or attrs */
+	const unsigned char *subject;
+	size_t subject_len;
+	const unsigned char *issuer;
+	size_t issuer_len;
+
+	/* Serialized attached extensions, in OID order */
+	unsigned char *attached_key;
+	size_t attached_key_len;
+} enumerate_item;
+
+static void
+enumerate_item_free (void *data)
+{
+	enumerate_item *item = data;
+
+	if (!item)
+		return;
+	p11_attrs_free (item->attrs);
+	asn1_delete_structure (&item->cert_asn);
+	p11_dict_free (item->attached);
+	p11_array_free (item->purposes);
+	free (item->attached_key);
+	free (item);
+}
+
+static int
+compare_bytes (const unsigned char *one,
+               size_t one_len,
+               const unsigned char *two,
+               size_t two_len)
+{
+	size_t len;
+	int ret;
+
+	len = one_len < two_len ? one_len : two_len;
+	ret = len ? memcmp (one, two, len) : 0;
+	if (ret != 0)
+		return ret;
+	if (one_len < two_len)
+		return -1;
+	if (one_len > two_len)
+		return 1;
+	return 0;
+}
+
+static int
+compare_attrs (CK_ATTRIBUTE *one,
+               CK_ATTRIBUTE *two)
+{
+	size_t one_len;
+	size_t two_len;
+	int ret;
+	int i;
+
+	for (i = 0; one && two; i++) {
+		if (p11_attrs_terminator (one + i) ||
+		    p11_attrs_terminator (two + i))
+			break;
+
+		if (one[i].type != two[i].type)
+			return one[i].type < two[i].type ? -1 : 1;
+
+		one_len = one[i].pValue &&
+		          one[i].ulValueLen != CK_UNAVAILABLE_INFORMATION ?
+		          one[i].ulValueLen : 0;
+		two_len = two[i].pValue &&
+		          two[i].ulValueLen != CK_UNAVAILABLE_INFORMATION ?
+		          two[i].ulValueLen : 0;
+
+		/* An absent value sorts before an empty one */
+		if ((one_len == 0 && !one[i].pValue) !=
+		    (two_len == 0 && !two[i].pValue))
+			return !one[i].pValue ? -1 : 1;
+
+		ret = compare_bytes (one[i].pValue, one_len,
+		                     two[i].pValue, two_len);
+		if (ret != 0)
+			return ret;
+	}
+
+	if (one && !p11_attrs_terminator (one + i))
+		return 1;
+	if (two && !p11_attrs_terminator (two + i))
+		return -1;
+	return 0;
+}
+
+static int
+compare_purposes (p11_array *one,
+                  p11_array *two)
+{
+	unsigned int num;
+	unsigned int i;
+	int ret;
+
+	if (!one || !two)
+		return one == two ? 0 : (!one ? -1 : 1);
+
+	num = one->num < two->num ? one->num : two->num;
+	for (i = 0; i < num; i++) {
+		ret = strcmp (one->elem[i], two->elem[i]);
+		if (ret != 0)
+			return ret;
+	}
+
+	if (one->num < two->num)
+		return -1;
+	if (one->num > two->num)
+		return 1;
+	return 0;
+}
+
+static int
+compare_items (const void *one,
+               const void *two)
+{
+	enumerate_item *a = *(enumerate_item * const *)one;
+	enumerate_item *b = *(enumerate_item * const *)two;
+	int ret;
+
+	ret = compare_bytes (a->subject, a->subject_len,
+	                     b->subject, b->subject_len);
+	if (ret != 0)
+		return ret;
+
+	ret = compare_bytes (a->issuer, a->issuer_len,
+	                     b->issuer, b->issuer_len);
+	if (ret != 0)
+		return ret;
+
+	ret = compare_bytes (a->cert_der, a->cert_len,
+	                     b->cert_der, b->cert_len);
+	if (ret != 0)
+		return ret;
+
+	if (a->klass != b->klass)
+		return a->klass < b->klass ? -1 : 1;
+
+	ret = compare_attrs (a->attrs, b->attrs);
+	if (ret != 0)
+		return ret;
+
+	ret = compare_bytes (a->attached_key, a->attached_key_len,
+	                     b->attached_key, b->attached_key_len);
+	if (ret != 0)
+		return ret;
+
+	return compare_purposes (a->purposes, b->purposes);
+}
+
+static void
+item_name (enumerate_item *item,
+           const char *field,
+           CK_ATTRIBUTE_TYPE type,
+           const unsigned char **name,
+           size_t *name_len)
+{
+	CK_ATTRIBUTE *attr;
+	int start;
+	int end;
+
+	*name = NULL;
+	*name_len = 0;
+
+	if (item->cert_asn && item->cert_der &&
+	    asn1_der_decoding_startEnd (item->cert_asn, item->cert_der,
+	                                item->cert_len, field,
+	                                &start, &end) == ASN1_SUCCESS) {
+		*name = item->cert_der + start;
+		*name_len = end - start + 1;
+		return;
+	}
+
+	attr = p11_attrs_find_valid (item->attrs, type);
+	if (attr && attr->pValue) {
+		*name = attr->pValue;
+		*name_len = attr->ulValueLen;
+	}
+}
+
+typedef struct {
+	const unsigned char *oid;
+	size_t oid_len;
+	unsigned char *der;
+	size_t der_len;
+} attached_entry;
+
+static int
+compare_attached (const void *one,
+                  const void *two)
+{
+	const attached_entry *a = one;
+	const attached_entry *b = two;
+	int ret;
+
+	ret = compare_bytes (a->oid, a->oid_len, b->oid, b->oid_len);
+	if (ret != 0)
+		return ret;
+	return compare_bytes (a->der, a->der_len, b->der, b->der_len);
+}
+
+static void
+buffer_add_length (p11_buffer *buffer,
+                   size_t length)
+{
+	unsigned char data[4];
+
+	data[0] = length >> 24;
+	data[1] = length >> 16;
+	data[2] = length >> 8;
+	data[3] = length;
+	p11_buffer_add (buffer, data, sizeof (data));
+}
+
+/*
+ * Serialize the attached extensions in OID order, so that they can
+ * be compared without depending on hash table iteration order.
+ */
+static bool
+item_attached_key (enumerate_item *item)
+{
+	attached_entry *entries = NULL;
+	p11_dictiter iter;
+	p11_buffer buffer;
+	unsigned int num;
+	unsigned int i;
+	void *oid;
+	void *ext;
+	bool ret = false;
+
+	if (!item->attached || p11_dict_size (item->attached) == 0)
+		return true;
+
+	num = p11_dict_size (item->attached);
+	entries = calloc (num, sizeof (attached_entry));
+	return_val_if_fail (entries != NULL, false);
+
+	i = 0;
+	p11_dict_iterate (item->attached, &iter);
+	while (p11_dict_next (&iter, &oid, &ext)) {
+		int len = 0;
+
+		assert (i < num);
+		entries[i].oid = oid;
+		entries[i].oid_len = p11_oid_length (oid);
+
+		if (asn1_der_coding (ext, "", NULL, &len, NULL) != ASN1_MEM_ERROR)
+			goto out;
+		entries[i].der = malloc (len);
+		if (!entries[i].der)
+			goto out;
+		if (asn1_der_coding (ext, "", entries[i].der, &len, NULL) != ASN1_SUCCESS)
+			goto out;
+		entries[i].der_len = len;
+		i++;
+	}
+	assert (i == num);
+
+	qsort (entries, num, sizeof (attached_entry), compare_attached);
+
+	p11_buffer_init (&buffer, 0);
+	for (i = 0; i < num; i++) {
+		buffer_add_length (&buffer, entries[i].oid_len);
+		p11_buffer_add (&buffer, entries[i].oid, entries[i].oid_len);
+		buffer_add_length (&buffer, entries[i].der_len);
+		p11_buffer_add (&buffer, entries[i].der, entries[i].der_len);
+	}
+
+	if (p11_buffer_ok (&buffer)) {
+		item->attached_key = p11_buffer_steal (&buffer,
+		                                       &item->attached_key_len);
+		ret = item->attached_key != NULL;
+	}
+	p11_buffer_uninit (&buffer);
+
+out:
+	for (i = 0; i < num; i++)
+		free (entries[i].der);
+	free (entries);
+	return ret;
+}
+
+static void
+enumerate_load_sorted (p11_enumerate *ex)
+{
+	enumerate_item *item;
+	CK_RV rv;
+
+	ex->sorted = p11_array_new (enumerate_item_free);
+	if (!ex->sorted) {
+		ex->sorted_rv = CKR_HOST_MEMORY;
+		return;
+	}
+
+	while ((rv = p11_kit_iter_next (ex->iter)) == CKR_OK) {
+		item = calloc (1, sizeof (enumerate_item));
+		if (!item) {
+			rv = CKR_HOST_MEMORY;
+			break;
+		}
+
+		/* Take over the state loaded for this object */
+		item->klass = ex->klass;
+		item->attrs = ex->attrs;
+		ex->attrs = NULL;
+		item->cert_asn = ex->cert_asn;
+		ex->cert_asn = NULL;
+		item->cert_der = ex->cert_der;
+		ex->cert_der = NULL;
+		item->cert_len = ex->cert_len;
+		ex->cert_len = 0;
+		item->attached = ex->attached;
+		ex->attached = NULL;
+		item->purposes = ex->purposes;
+		ex->purposes = NULL;
+
+		item_name (item, "tbsCertificate.subject", CKA_SUBJECT,
+		           &item->subject, &item->subject_len);
+		item_name (item, "tbsCertificate.issuer", CKA_ISSUER,
+		           &item->issuer, &item->issuer_len);
+
+		if (!item_attached_key (item) ||
+		    !p11_array_push (ex->sorted, item)) {
+			enumerate_item_free (item);
+			rv = CKR_HOST_MEMORY;
+			break;
+		}
+	}
+
+	ex->sorted_rv = rv;
+
+	if (ex->sorted->num > 1)
+		qsort (ex->sorted->elem, ex->sorted->num,
+		       sizeof (void *), compare_items);
+}
+
+CK_RV
+p11_enumerate_next (p11_enumerate *ex)
+{
+	enumerate_item *item;
+
+	if (!ex->sorted_loaded) {
+		ex->sorted_loaded = true;
+		enumerate_load_sorted (ex);
+	}
+
+	/* Free the object handed out by the previous call */
+	extract_clear (ex);
+
+	if (!ex->sorted || ex->sorted_index >= ex->sorted->num)
+		return ex->sorted_rv;
+
+	item = ex->sorted->elem[ex->sorted_index++];
+
+	/* Hand the object over to the caller, via ex */
+	ex->klass = item->klass;
+	ex->attrs = item->attrs;
+	item->attrs = NULL;
+	ex->cert_asn = item->cert_asn;
+	item->cert_asn = NULL;
+	ex->cert_der = item->cert_der;
+	item->cert_der = NULL;
+	ex->cert_len = item->cert_len;
+	item->cert_len = 0;
+	ex->attached = item->attached;
+	item->attached = NULL;
+	ex->purposes = item->purposes;
+	item->purposes = NULL;
+
+	return CKR_OK;
+}
+
 void
 p11_enumerate_init (p11_enumerate *ex)
 {
@@ -536,6 +941,11 @@ void
 p11_enumerate_cleanup (p11_enumerate *ex)
 {
 	extract_clear (ex);
+
+	p11_array_free (ex->sorted);
+	ex->sorted = NULL;
+	ex->sorted_index = 0;
+	ex->sorted_loaded = false;
 
 	p11_dict_free (ex->limit_to_purposes);
 	ex->limit_to_purposes = NULL;

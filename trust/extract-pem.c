@@ -69,7 +69,7 @@ p11_extract_pem_bundle (p11_enumerate *ex,
 		return false;
 
 	p11_buffer_init (&buf, 0);
-	while ((rv = p11_kit_iter_next (ex->iter)) == CKR_OK) {
+	while ((rv = p11_enumerate_next (ex)) == CKR_OK) {
 		if (!p11_buffer_reset (&buf, 2048))
 			return_val_if_reached (false);
 
@@ -125,7 +125,7 @@ extract_pem_directory (p11_enumerate *ex,
 		return false;
 
 	p11_buffer_init (&buf, 0);
-	while ((rv = p11_kit_iter_next (ex->iter)) == CKR_OK) {
+	while ((rv = p11_enumerate_next (ex)) == CKR_OK) {
 		if (!p11_buffer_reset (&buf, 2048))
 			return_val_if_reached (false);
 

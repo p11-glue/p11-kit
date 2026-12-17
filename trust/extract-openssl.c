@@ -340,7 +340,7 @@ p11_extract_openssl_bundle (p11_enumerate *ex,
 
 	first = true;
 	p11_buffer_init (&output, 0);
-	while ((rv = p11_kit_iter_next (ex->iter)) == CKR_OK) {
+	while ((rv = p11_enumerate_next (ex)) == CKR_OK) {
 		p11_buffer_init (&buf, 1024);
 		if (!p11_buffer_reset (&output, 2048))
 			return_val_if_reached (false);
@@ -655,7 +655,7 @@ p11_extract_openssl_directory (p11_enumerate *ex,
 	p11_buffer_init (&buf, 0);
 	p11_buffer_init (&output, 0);
 
-	while ((rv = p11_kit_iter_next (ex->iter)) == CKR_OK) {
+	while ((rv = p11_enumerate_next (ex)) == CKR_OK) {
 		if (!p11_buffer_reset (&buf, 1024))
 			return_val_if_reached (false);
 		if (!p11_buffer_reset (&output, 2048))

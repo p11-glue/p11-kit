@@ -85,6 +85,15 @@ typedef struct {
 
 	/* Set of OID purposes as strings */
 	p11_array *purposes;
+
+	/*
+	 * Objects collected and sorted by p11_enumerate_next(), and
+	 * the result to return once they have all been handed out.
+	 */
+	p11_array *sorted;
+	unsigned int sorted_index;
+	CK_RV sorted_rv;
+	bool sorted_loaded;
 } p11_enumerate;
 
 char *          p11_enumerate_filename      (p11_enumerate *ex);
@@ -104,5 +113,15 @@ bool            p11_enumerate_ready         (p11_enumerate *ex,
                                              const char *def_filter);
 
 void            p11_enumerate_cleanup       (p11_enumerate *ex);
+
+/*
+ * Like p11_kit_iter_next() on ex->iter, except that all matching
+ * objects are collected first and handed out in a deterministic
+ * sorted order, so that extracted output does not depend on the
+ * order in which modules and tokens happen to return objects.
+ * Returns CKR_OK for each object, then CKR_CANCEL when there are
+ * no more, or another error code if iteration failed.
+ */
+CK_RV           p11_enumerate_next          (p11_enumerate *ex);
 
 #endif /* P11_ENUMERATE_H_ */

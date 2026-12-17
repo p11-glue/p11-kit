@@ -107,10 +107,110 @@ static CK_ATTRIBUTE cacert3_authority_attrs[] = {
 	{ CKA_INVALID },
 };
 
+/*
+ * The labels below sort in the opposite order to the certificate
+ * subjects, so that the sorted tests can tell whether the output is
+ * ordered by subject rather than by label.  The DER encoding of the
+ * CAcert subject sorts before the VeriSign subject.
+ */
+static CK_ATTRIBUTE cacert3_sorted_attrs[] = {
+	{ CKA_VALUE, (void *)test_cacert3_ca_der, sizeof (test_cacert3_ca_der) },
+	{ CKA_CLASS, &certificate_class, sizeof (certificate_class) },
+	{ CKA_CERTIFICATE_TYPE, &x509_type, sizeof (x509_type) },
+	{ CKA_LABEL, "Zzz Cacert3", 11 },
+	{ CKA_SUBJECT, (void *)test_cacert3_ca_subject, sizeof (test_cacert3_ca_subject) },
+	{ CKA_INVALID },
+};
+
+static CK_ATTRIBUTE verisign_sorted_attrs[] = {
+	{ CKA_VALUE, (void *)verisign_v1_ca, sizeof (verisign_v1_ca) },
+	{ CKA_CLASS, &certificate_class, sizeof (certificate_class) },
+	{ CKA_CERTIFICATE_TYPE, &x509_type, sizeof (x509_type) },
+	{ CKA_LABEL, "Aaa Verisign", 12 },
+	{ CKA_SUBJECT, (void *)verisign_v1_ca_subject, sizeof (verisign_v1_ca_subject) },
+	{ CKA_INVALID },
+};
+
+static CK_ATTRIBUTE cacert3_same_label_attrs[] = {
+	{ CKA_VALUE, (void *)test_cacert3_ca_der, sizeof (test_cacert3_ca_der) },
+	{ CKA_CLASS, &certificate_class, sizeof (certificate_class) },
+	{ CKA_CERTIFICATE_TYPE, &x509_type, sizeof (x509_type) },
+	{ CKA_LABEL, "Same Label", 10 },
+	{ CKA_SUBJECT, (void *)test_cacert3_ca_subject, sizeof (test_cacert3_ca_subject) },
+	{ CKA_INVALID },
+};
+
+static CK_ATTRIBUTE verisign_same_label_attrs[] = {
+	{ CKA_VALUE, (void *)verisign_v1_ca, sizeof (verisign_v1_ca) },
+	{ CKA_CLASS, &certificate_class, sizeof (certificate_class) },
+	{ CKA_CERTIFICATE_TYPE, &x509_type, sizeof (x509_type) },
+	{ CKA_LABEL, "Same Label", 10 },
+	{ CKA_SUBJECT, (void *)verisign_v1_ca_subject, sizeof (verisign_v1_ca_subject) },
+	{ CKA_INVALID },
+};
+
+static CK_ATTRIBUTE cacert3_b_label_attrs[] = {
+	{ CKA_VALUE, (void *)test_cacert3_ca_der, sizeof (test_cacert3_ca_der) },
+	{ CKA_CLASS, &certificate_class, sizeof (certificate_class) },
+	{ CKA_CERTIFICATE_TYPE, &x509_type, sizeof (x509_type) },
+	{ CKA_LABEL, "B Label", 7 },
+	{ CKA_SUBJECT, (void *)test_cacert3_ca_subject, sizeof (test_cacert3_ca_subject) },
+	{ CKA_INVALID },
+};
+
+static CK_ATTRIBUTE cacert3_a_label_attrs[] = {
+	{ CKA_VALUE, (void *)test_cacert3_ca_der, sizeof (test_cacert3_ca_der) },
+	{ CKA_CLASS, &certificate_class, sizeof (certificate_class) },
+	{ CKA_CERTIFICATE_TYPE, &x509_type, sizeof (x509_type) },
+	{ CKA_LABEL, "A Label", 7 },
+	{ CKA_SUBJECT, (void *)test_cacert3_ca_subject, sizeof (test_cacert3_ca_subject) },
+	{ CKA_INVALID },
+};
+
 static CK_ATTRIBUTE certificate_filter[] = {
 	{ CKA_CLASS, &certificate_class, sizeof (certificate_class) },
 	{ CKA_INVALID },
 };
+
+static char *
+read_output (const char *path)
+{
+	FILE *file;
+	long length;
+	char *data;
+
+	file = fopen (path, "r");
+	assert_ptr_not_null (file);
+	assert_num_eq (0, fseek (file, 0, SEEK_END));
+	length = ftell (file);
+	assert (length >= 0);
+	assert_num_eq (0, fseek (file, 0, SEEK_SET));
+
+	data = malloc (length + 1);
+	assert_ptr_not_null (data);
+	assert_num_eq (length, fread (data, 1, length, file));
+	data[length] = '\0';
+	fclose (file);
+	return data;
+}
+
+static void
+assert_output_order (const char *path,
+                     const char *first,
+                     const char *second)
+{
+	char *data;
+	char *at_first;
+	char *at_second;
+
+	data = read_output (path);
+	at_first = strstr (data, first);
+	at_second = strstr (data, second);
+	assert_ptr_not_null (at_first);
+	assert_ptr_not_null (at_second);
+	assert_ptr_cmp (at_first, <, at_second);
+	free (data);
+}
 
 static void
 test_file (void)
@@ -254,6 +354,145 @@ test_directory_hash (void)
 #endif
 }
 
+static void
+test_bundle_sorted (void)
+{
+	char *destination;
+	bool ret;
+
+	/* Added in reverse subject order on purpose */
+	mock_module_add_object (MOCK_SLOT_ONE_ID, verisign_sorted_attrs);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_sorted_attrs);
+
+	p11_kit_iter_add_filter (test.ex.iter, certificate_filter, 1);
+	p11_kit_iter_begin_with (test.ex.iter, &test.module, 0, 0);
+	test.ex.flags |= P11_EXTRACT_COMMENT;
+
+	if (asprintf (&destination, "%s/%s", test.directory, "extract.pem") < 0)
+		assert_not_reached ();
+
+	ret = p11_extract_pem_bundle (&test.ex, destination);
+	assert_num_eq (true, ret);
+	assert_output_order (destination, "# Zzz Cacert3", "# Aaa Verisign");
+	assert_num_eq (0, unlink (destination));
+
+	free (destination);
+}
+
+static void
+test_bundle_sorted_reverse (void)
+{
+	char *destination;
+	bool ret;
+
+	/* The opposite addition order must give the same output order */
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_sorted_attrs);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, verisign_sorted_attrs);
+
+	p11_kit_iter_add_filter (test.ex.iter, certificate_filter, 1);
+	p11_kit_iter_begin_with (test.ex.iter, &test.module, 0, 0);
+	test.ex.flags |= P11_EXTRACT_COMMENT;
+
+	if (asprintf (&destination, "%s/%s", test.directory, "extract.pem") < 0)
+		assert_not_reached ();
+
+	ret = p11_extract_pem_bundle (&test.ex, destination);
+	assert_num_eq (true, ret);
+	assert_output_order (destination, "# Zzz Cacert3", "# Aaa Verisign");
+	assert_num_eq (0, unlink (destination));
+
+	free (destination);
+}
+
+static void
+test_openssl_bundle_sorted (void)
+{
+	char *destination;
+	bool ret;
+
+	mock_module_add_object (MOCK_SLOT_ONE_ID, verisign_sorted_attrs);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_sorted_attrs);
+
+	p11_kit_iter_add_filter (test.ex.iter, certificate_filter, 1);
+	p11_kit_iter_begin_with (test.ex.iter, &test.module, 0, 0);
+	test.ex.flags |= P11_EXTRACT_COMMENT;
+
+	if (asprintf (&destination, "%s/%s", test.directory, "extract.pem") < 0)
+		assert_not_reached ();
+
+	ret = p11_extract_openssl_bundle (&test.ex, destination);
+	assert_num_eq (true, ret);
+	assert_output_order (destination, "# Zzz Cacert3", "# Aaa Verisign");
+	assert_num_eq (0, unlink (destination));
+
+	free (destination);
+}
+
+static void
+test_bundle_sorted_duplicate (void)
+{
+	char *destination;
+	bool ret;
+
+	/*
+	 * The same certificate twice, with different labels: subject,
+	 * issuer and value all tie, so the remaining attributes have
+	 * to break the tie deterministically.
+	 */
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_b_label_attrs);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_a_label_attrs);
+
+	p11_kit_iter_add_filter (test.ex.iter, certificate_filter, 1);
+	p11_kit_iter_begin_with (test.ex.iter, &test.module, 0, 0);
+	test.ex.flags |= P11_EXTRACT_COMMENT;
+
+	if (asprintf (&destination, "%s/%s", test.directory, "extract.pem") < 0)
+		assert_not_reached ();
+
+	ret = p11_extract_pem_bundle (&test.ex, destination);
+	assert_num_eq (true, ret);
+	assert_output_order (destination, "# A Label", "# B Label");
+	assert_num_eq (0, unlink (destination));
+
+	free (destination);
+}
+
+static void
+test_directory_sorted (void)
+{
+	char *path;
+	char *data;
+	bool ret;
+
+	/*
+	 * Both certificates have the same label, so which one gets the
+	 * plain file name and which gets the .1 suffix must not depend
+	 * on the order they were found in.
+	 */
+	mock_module_add_object (MOCK_SLOT_ONE_ID, verisign_same_label_attrs);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_same_label_attrs);
+
+	p11_kit_iter_add_filter (test.ex.iter, certificate_filter, 1);
+	p11_kit_iter_begin_with (test.ex.iter, &test.module, 0, 0);
+
+	if (rmdir (test.directory) < 0)
+		assert_not_reached ();
+
+	ret = p11_extract_pem_directory (&test.ex, test.directory);
+	assert_num_eq (true, ret);
+
+	test_check_directory (test.directory, ("Same_Label.pem", "Same_Label.1.pem", NULL));
+	test_check_file (test.directory, "Same_Label.pem", SRCDIR "/trust/fixtures/cacert3.pem");
+
+	if (asprintf (&path, "%s/%s", test.directory, "Same_Label.1.pem") < 0)
+		assert_not_reached ();
+	data = read_output (path);
+	assert (strstr (data, "MIICPDCCAaUCED9pHoGc8JpK83P") != NULL);
+	free (data);
+	assert_num_eq (0, unlink (path));
+	free (path);
+}
+
 int
 main (int argc,
       char *argv[])
@@ -267,6 +506,11 @@ main (int argc,
 	p11_test (test_directory, "/pem/test_directory");
 	p11_test (test_directory_empty, "/pem/test_directory_empty");
 	p11_test (test_directory_hash, "/pem/test_directory_hash");
+	p11_test (test_bundle_sorted, "/pem/test_bundle_sorted");
+	p11_test (test_bundle_sorted_reverse, "/pem/test_bundle_sorted_reverse");
+	p11_test (test_openssl_bundle_sorted, "/openssl/test_bundle_sorted");
+	p11_test (test_bundle_sorted_duplicate, "/pem/test_bundle_sorted_duplicate");
+	p11_test (test_directory_sorted, "/pem/test_directory_sorted");
 	return p11_test_run (argc, argv);
 }
 

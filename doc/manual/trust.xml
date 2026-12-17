@@ -214,6 +214,11 @@ $ trust extract --format=x509-directory --filter=ca-anchors /path/to/directory
 	should be specified. By default this command will not overwrite the
 	destination file or directory.</para>
 
+	<para>Certificates are extracted in a deterministic order, sorted by
+	subject name and then issuer name, so that extracting the same set of
+	certificates produces the same output regardless of the order in which
+	they are found in the trust policy store.</para>
+
 	<variablelist>
 		<varlistentry>
 			<term><option>--comment</option></term>
