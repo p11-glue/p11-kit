@@ -431,7 +431,7 @@ parse_oid (p11_persist *persist,
 	/* Not an OID value? */
 	if (length < 4 ||
 	    strchr (value, '.') == NULL ||
-	    strspn (value, "0123456790.") != length ||
+	    strspn (value, "0123456789.") != length ||
 	    strstr (value, "..") != NULL ||
 	    value[0] == '.' || value[0] == '0' ||
 	    value[length - 1] == '.' ||
