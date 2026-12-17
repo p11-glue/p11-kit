@@ -40,6 +40,8 @@
 enum {
 	P11_SAVE_OVERWRITE = 1 << 0,
 	P11_SAVE_UNIQUE = 1 << 1,
+	/* Print the path of each file or symlink written to stdout */
+	P11_SAVE_VERBOSE = 1 << 2,
 };
 
 typedef struct _p11_save_file p11_save_file;

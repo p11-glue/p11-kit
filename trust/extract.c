@@ -234,7 +234,7 @@ p11_trust_extract (int argc,
 		},
 		{ opt_overwrite, "overwrite output file or directory" },
 		{ opt_comment, "add comments to bundles if possible" },
-		{ opt_verbose, "show verbose debug output", },
+		{ opt_verbose, "show verbose debug output and list written files", },
 		{ opt_quiet, "suppress command output", },
 		{ 0 },
 	};
@@ -244,7 +244,10 @@ p11_trust_extract (int argc,
 	while ((opt = p11_tool_getopt (argc, argv, options)) != -1) {
 		switch (opt) {
 		case opt_verbose:
+			ex.flags |= P11_SAVE_VERBOSE;
+			break;
 		case opt_quiet:
+			ex.flags &= ~P11_SAVE_VERBOSE;
 			break;
 
 		case opt_overwrite:

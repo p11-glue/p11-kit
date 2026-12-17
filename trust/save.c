@@ -84,6 +84,21 @@ static char *   make_unique_name    (const char *bare,
 static void filo_free (p11_save_file *file);
 static void dir_free (p11_save_dir *dir);
 
+static bool
+print_written_path (int flags,
+                    const char *path)
+{
+	if (!(flags & P11_SAVE_VERBOSE))
+		return true;
+
+	if (fprintf (stdout, "%s\n", path) < 0 || fflush (stdout) < 0) {
+		p11_message_err (errno, _("couldn't write to stdout"));
+		return false;
+	}
+
+	return true;
+}
+
 bool
 p11_save_write_and_finish (p11_save_file *file,
                            const void *data,
@@ -324,6 +339,9 @@ p11_save_finish_file (p11_save_file *file,
 #endif /* OS_WIN32 */
 	}
 
+	if (ret && !print_written_path (file->flags, path))
+		ret = false;
+
 	if (ret && path_out) {
 		*path_out = path;
 		path = NULL;
@@ -557,7 +575,7 @@ p11_save_symlink_in (p11_save_dir *dir,
 		if (!p11_dict_set (dir->cache, name, name))
 			return_val_if_reached (false);
 		name = NULL;
-		ret = true;
+		ret = print_written_path (dir->flags, path);
 	}
 
 	free (path);
