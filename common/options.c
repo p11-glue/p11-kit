@@ -181,7 +181,7 @@ command_usage (const p11_tool_command *commands)
 	int i;
 
 	progname = getprogname ();
-	printf (_("usage: %s command <args>...\n"), progname);
+	printf (_("usage: %s [--help] [--version] command <args>...\n"), progname);
 	printf (_("\nCommon %s commands are:\n"), progname);
 	for (i = 0; commands[i].name != NULL; i++) {
 		if (strcmp (commands[i].name, P11_TOOL_FALLBACK) != 0)
@@ -212,6 +212,17 @@ quiet_arg (void)
 	p11_message_quiet ();
 }
 
+static int
+print_version (void)
+{
+	const char *progname = getprogname ();
+
+	printf ("%s %d.%d.%d\n",
+	        progname ? progname : PACKAGE_NAME,
+	        PACKAGE_MAJOR, PACKAGE_MINOR, PACKAGE_MICRO);
+	return 0;
+}
+
 int
 p11_tool_main (int argc,
                char *argv[],
@@ -220,6 +231,7 @@ p11_tool_main (int argc,
 	const p11_tool_command *fallback = NULL;
 	char *command = NULL;
 	bool want_help = false;
+	bool want_version = false;
 	bool skip;
 	int in, out;
 	int i;
@@ -273,6 +285,10 @@ p11_tool_main (int argc,
 			} else if (strcmp (argv[in], "--help") == 0) {
 				want_help = true;
 
+			} else if (!command &&
+			           strcmp (argv[in], "--version") == 0) {
+				want_version = true;
+
 			} else if (!command) {
 				p11_message (_("unknown global option: %s"), argv[in]);
 				return 2;
@@ -320,6 +336,9 @@ p11_tool_main (int argc,
 
 	/* Initialize tool's debugging after setting env vars above */
 	p11_debug_init ();
+
+	if (want_version)
+		return print_version ();
 
 	if (command == NULL) {
 		/* As a special favor if someone just typed the command, help them out */

@@ -416,6 +416,10 @@ if get_option('test')
          find_program('test-messages.sh'),
          env: p11_kit_tests_env)
 
+    test('test-version.sh',
+         find_program('test-version.sh'),
+         env: p11_kit_tests_env)
+
     test('test-server.sh',
          find_program('test-server.sh'),
          env: p11_kit_tests_env)
