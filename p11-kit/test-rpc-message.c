@@ -1016,6 +1016,72 @@ test_attribute_nested_short_buffer (void)
 	p11_buffer_uninit (&buffer);
 }
 
+/*
+ * A CK_ULONG attribute value is encoded as 64 bits, but its length is
+ * the sender's sizeof (CK_ULONG).  A value from a peer with a different
+ * data model has to decode all the same, at the receiver's size.
+ */
+static void
+test_attribute_ulong_peer_size (void)
+{
+	uint32_t peer_lengths[] = { 4, 8 };
+	p11_rpc_message msg;
+	p11_buffer buffer;
+	CK_ULONG value;
+	CK_ATTRIBUTE attr;
+	size_t offset;
+	size_t i;
+	bool ret;
+
+	for (i = 0; i < ELEMS (peer_lengths); i++) {
+		p11_buffer_init (&buffer, 0);
+		p11_rpc_buffer_add_uint32 (&buffer, CKA_CLASS);
+		p11_rpc_buffer_add_byte (&buffer, 1);
+		p11_rpc_buffer_add_uint32 (&buffer, peer_lengths[i]);
+		p11_rpc_buffer_add_uint64 (&buffer, CKO_PRIVATE_KEY);
+		assert (!p11_buffer_failed (&buffer));
+
+		/* Into caller storage, as rpc-client.c does for C_GetAttributeValue */
+		value = 0;
+		attr.type = CKA_CLASS;
+		attr.pValue = &value;
+		attr.ulValueLen = sizeof (value);
+		offset = 0;
+		ret = p11_rpc_buffer_get_attribute (&buffer, &offset, &attr);
+		assert_num_eq (true, ret);
+		assert_num_eq (CKO_PRIVATE_KEY, value);
+		assert_num_eq (sizeof (CK_ULONG), attr.ulValueLen);
+
+		/* Into message memory, as rpc-server.c does for templates */
+		p11_rpc_message_init (&msg, &buffer, &buffer);
+		memset (&attr, 0, sizeof (attr));
+		offset = 0;
+		ret = p11_rpc_message_get_attribute (&msg, &buffer, &offset, &attr);
+		assert_num_eq (true, ret);
+		assert_ptr_not_null (attr.pValue);
+		assert_num_eq (CKO_PRIVATE_KEY, *(CK_ULONG *)attr.pValue);
+		assert_num_eq (sizeof (CK_ULONG), attr.ulValueLen);
+		p11_rpc_message_clear (&msg);
+
+		p11_buffer_uninit (&buffer);
+	}
+
+	/* Any other length is still malformed */
+	p11_buffer_init (&buffer, 0);
+	p11_rpc_buffer_add_uint32 (&buffer, CKA_CLASS);
+	p11_rpc_buffer_add_byte (&buffer, 1);
+	p11_rpc_buffer_add_uint32 (&buffer, 2);
+	p11_rpc_buffer_add_uint64 (&buffer, CKO_PRIVATE_KEY);
+	value = 0;
+	attr.type = CKA_CLASS;
+	attr.pValue = &value;
+	attr.ulValueLen = sizeof (value);
+	offset = 0;
+	ret = p11_rpc_buffer_get_attribute (&buffer, &offset, &attr);
+	assert_num_eq (false, ret);
+	p11_buffer_uninit (&buffer);
+}
+
 static void
 test_pqc_mechanism_no_params (void)
 {
@@ -1749,6 +1815,7 @@ main (int argc,
 	p11_test (test_message_write, "/rpc-message/message-write");
 	p11_test (test_attribute_recursion_limit, "/rpc-message/attribute-recursion-limit");
 	p11_test (test_attribute_nested_short_buffer, "/rpc-message/attribute-nested-short-buffer");
+	p11_test (test_attribute_ulong_peer_size, "/rpc-message/attribute-ulong-peer-size");
 	p11_test (test_pqc_mechanism_no_params, "/rpc-message/pqc-mechanism-no-params");
 	p11_test (test_pqc_attribute_serialization, "/rpc-message/pqc-attribute-serialization");
 

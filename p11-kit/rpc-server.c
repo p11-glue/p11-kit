@@ -253,6 +253,7 @@ static CK_RV
 proto_read_attribute_buffer_array (p11_rpc_message *msg,
 				   CK_ATTRIBUTE_PTR *result,
 				   CK_ULONG *n_result,
+				   uint32_t **peer_lengths,
 				   size_t depth)
 {
 	CK_RV rv;
@@ -260,6 +261,7 @@ proto_read_attribute_buffer_array (p11_rpc_message *msg,
 	CK_ULONG n_array;
 	uint32_t n_attrs, i;
 	uint32_t type, length;
+	uint32_t *lengths = NULL;
 
 	if (depth > P11_RPC_MAX_RECURSION_DEPTH) {
 		p11_debug ("recursion depth limit reached");
@@ -275,6 +277,12 @@ proto_read_attribute_buffer_array (p11_rpc_message *msg,
 	if (attrs == NULL)
 		return CKR_DEVICE_MEMORY;
 
+	if (peer_lengths != NULL) {
+		lengths = p11_rpc_message_alloc_extra_array (msg, n_attrs, sizeof (uint32_t));
+		if (lengths == NULL)
+			return CKR_DEVICE_MEMORY;
+	}
+
 	/* Now go through and fill in each one */
 	for (i = 0; i < n_attrs; ++i) {
 
@@ -288,11 +296,14 @@ proto_read_attribute_buffer_array (p11_rpc_message *msg,
 		if (!p11_rpc_buffer_get_uint32 (msg->input, &msg->parsed, &length))
 			return PARSE_ERROR;
 
+		if (lengths != NULL)
+			lengths[i] = length;
+
 		if (length == 0) {
 			attrs[i].pValue = NULL;
 			attrs[i].ulValueLen = 0;
 		} else if (IS_ATTRIBUTE_ARRAY (attrs + i)) {
-			rv = proto_read_attribute_buffer_array (msg, &array, &n_array, depth + 1);
+			rv = proto_read_attribute_buffer_array (msg, &array, &n_array, NULL, depth + 1);
 			if (rv != CKR_OK)
 				return rv;
 			if ((n_array != 0 && ULONG_MAX / n_array < sizeof (CK_ATTRIBUTE)) ||
@@ -301,6 +312,11 @@ proto_read_attribute_buffer_array (p11_rpc_message *msg,
 			attrs[i].pValue = (n_array == 0) ? NULL : array;
 			attrs[i].ulValueLen = n_array * sizeof (CK_ATTRIBUTE);
 		} else {
+			/* A peer with another sizeof (CK_ULONG) asks for
+			 * that many bytes of a ulong value.  Only do this
+			 * where the length is kept for the response. */
+			if (lengths != NULL)
+				length = p11_rpc_attribute_peer_length (type, length);
 			attrs[i].pValue = p11_rpc_message_alloc_extra (msg, length);
 			if (!attrs[i].pValue)
 				return CKR_DEVICE_MEMORY;
@@ -310,13 +326,16 @@ proto_read_attribute_buffer_array (p11_rpc_message *msg,
 
 	*result = attrs;
 	*n_result = n_attrs;
+	if (peer_lengths != NULL)
+		*peer_lengths = lengths;
 	return CKR_OK;
 }
 
 static CK_RV
 proto_read_attribute_buffer (p11_rpc_message *msg,
 			     CK_ATTRIBUTE_PTR *result,
-			     CK_ULONG *n_result)
+			     CK_ULONG *n_result,
+			     uint32_t **peer_lengths)
 {
 	assert (msg != NULL);
 	assert (result != NULL);
@@ -326,7 +345,7 @@ proto_read_attribute_buffer (p11_rpc_message *msg,
 	/* Make sure this is in the right order */
 	assert (!msg->signature || p11_rpc_message_verify_part (msg, "fA"));
 
-	return proto_read_attribute_buffer_array (msg, result, n_result, 0);
+	return proto_read_attribute_buffer_array (msg, result, n_result, peer_lengths, 0);
 }
 
 static CK_RV
@@ -364,11 +383,53 @@ proto_read_attribute_array (p11_rpc_message *msg,
 	return CKR_OK;
 }
 
+/*
+ * Like p11_rpc_message_write_attribute_array(), but a ulong value goes
+ * out with the buffer length the peer asked with, if that is only our
+ * sizeof (CK_ULONG) in the peer's data model.  Peers that don't know
+ * p11_rpc_attribute_peer_length() take any other length for an error,
+ * or for a value that doesn't fit their buffer.
+ */
+static bool
+write_attribute_buffer_array (p11_rpc_message *msg,
+			      CK_ATTRIBUTE_PTR array,
+			      CK_ULONG len,
+			      const uint32_t *peer_lengths)
+{
+	CK_ULONG i;
+
+	assert (len == 0 || (array != NULL && peer_lengths != NULL));
+	assert (msg->output != NULL);
+
+	/* Make sure this is in the right order */
+	assert (!msg->signature || p11_rpc_message_verify_part (msg, "aA"));
+
+	p11_rpc_buffer_add_uint32 (msg->output, len);
+
+	for (i = 0; i < len; ++i) {
+		CK_ATTRIBUTE *attr = array + i;
+
+		if (attr->pValue != NULL &&
+		    attr->ulValueLen != peer_lengths[i] &&
+		    attr->ulValueLen == p11_rpc_attribute_peer_length (attr->type, peer_lengths[i])) {
+			p11_rpc_buffer_add_uint32 (msg->output, attr->type);
+			p11_rpc_buffer_add_byte (msg->output, 1);
+			p11_rpc_buffer_add_uint32 (msg->output, peer_lengths[i]);
+			p11_rpc_buffer_add_ulong_value (msg->output, attr->pValue, attr->ulValueLen);
+		} else {
+			p11_rpc_buffer_add_attribute (msg->output, attr);
+		}
+	}
+
+	return !p11_buffer_failed (msg->output);
+}
+
 static CK_RV
-proto_write_attribute_array (p11_rpc_message *msg,
-                             CK_ATTRIBUTE_PTR array,
-                             CK_ULONG len,
-                             CK_RV ret)
+proto_write_attribute_buffer (p11_rpc_message *msg,
+			      CK_ATTRIBUTE_PTR array,
+			      CK_ULONG len,
+			      const uint32_t *peer_lengths,
+			      CK_RV ret)
 {
 	assert (msg != NULL);
 
@@ -390,7 +451,7 @@ proto_write_attribute_array (p11_rpc_message *msg,
 		return ret;
 	};
 
-	if (!p11_rpc_message_write_attribute_array (msg, array, len) ||
+	if (!write_attribute_buffer_array (msg, array, len, peer_lengths) ||
 	    !p11_rpc_message_write_ulong (msg, ret))
 		return PREP_ERROR;
 
@@ -709,8 +770,8 @@ call_ready (p11_rpc_message *msg)
 	_ret = proto_read_ulong_buffer (msg, &buffer, &buffer_len); \
 	if (_ret != CKR_OK) goto _cleanup;
 
-#define IN_ATTRIBUTE_BUFFER(buffer, buffer_len) \
-	_ret = proto_read_attribute_buffer (msg, &buffer, &buffer_len); \
+#define IN_ATTRIBUTE_BUFFER(buffer, buffer_len, peer_lengths) \
+	_ret = proto_read_attribute_buffer (msg, &buffer, &buffer_len, &peer_lengths); \
 	if (_ret != CKR_OK) goto _cleanup;
 
 #define IN_ATTRIBUTE_ARRAY(attrs, n_attrs) \
@@ -752,9 +813,9 @@ call_ready (p11_rpc_message *msg)
 	/* Note how we filter return codes */ \
 	_ret = proto_write_ulong_array (msg, array, len, _ret);
 
-#define OUT_ATTRIBUTE_ARRAY(array, len) \
+#define OUT_ATTRIBUTE_BUFFER(array, len, peer_lengths) \
 	/* Note how we filter return codes */ \
-	_ret = proto_write_attribute_array (msg, array, len, _ret);
+	_ret = proto_write_attribute_buffer (msg, array, len, peer_lengths, _ret);
 
 #define OUT_INFO(val) \
 	if (_ret == CKR_OK) \
@@ -1212,13 +1273,14 @@ rpc_C_GetAttributeValue (CK_X_FUNCTION_LIST *self,
 	CK_OBJECT_HANDLE object;
 	CK_ATTRIBUTE_PTR template;
 	CK_ULONG count;
+	uint32_t *peer_lengths;
 
 	BEGIN_CALL (GetAttributeValue);
 		IN_ULONG (session);
 		IN_ULONG (object);
-		IN_ATTRIBUTE_BUFFER (template, count);
+		IN_ATTRIBUTE_BUFFER (template, count, peer_lengths);
 	PROCESS_CALL ((self, session, object, template, count));
-		OUT_ATTRIBUTE_ARRAY (template, count);
+		OUT_ATTRIBUTE_BUFFER (template, count, peer_lengths);
 	END_CALL;
 }
 
