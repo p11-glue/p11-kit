@@ -164,7 +164,7 @@ prepare_edk2_buffer (p11_enumerate *ex,
 	siglist.signature_header_size = 0;
 
 	/* for every certificate */
-	while ((rv = p11_kit_iter_next (ex->iter)) == CKR_OK) {
+	while ((rv = p11_enumerate_next (ex)) == CKR_OK) {
 		size = sizeof sigdata;
 
 		/*
