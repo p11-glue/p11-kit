@@ -233,6 +233,10 @@ $ p11-kit export-object pkcs11:object_on_token
 
 	<variablelist>
 		<varlistentry>
+			<term><option>--chain</option></term>
+			<listitem><para>Export the certificate chain instead of the single certificate. The matched object has to be an X.509 certificate. It is followed by its issuer certificates, looked up on the same token by matching the issuer name of each certificate against the subject name of the next one, until a self-signed certificate is reached. The certificates are printed as concatenated PEM blocks, starting with the matched certificate. If an issuer certificate cannot be found on the token, the certificates found so far are printed, but the command exits with a non-zero status. No signature or trust verification is performed.</para></listitem>
+		</varlistentry>
+		<varlistentry>
 			<term><option>--login</option></term>
 			<listitem><para>Authenticate to the token before enumerating objects. The PIN value is read from either the <literal>pin-value</literal> attribute in the URI or from the terminal.</para></listitem>
 		</varlistentry>
