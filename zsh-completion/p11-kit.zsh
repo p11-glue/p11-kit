@@ -24,4 +24,5 @@ _regex_arguments _p11-kit_cmd /$'[^\0]#\0'/ "$reply[@]"
 
 _arguments -S \
   '(-h --help)'{-h,--help}'[show a help message and exit]' \
+  '--version[show the version number and exit]' \
   '*:: := _p11-kit_cmd'

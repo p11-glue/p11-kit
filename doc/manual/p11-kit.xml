@@ -93,6 +93,10 @@
 			<listitem><para>Run in quiet mode without warning or
 			failure messages.</para></listitem>
 		</varlistentry>
+		<varlistentry>
+			<term><option>--version</option></term>
+			<listitem><para>Print the version number and exit.</para></listitem>
+		</varlistentry>
 	</variablelist>
 
 </refsect1>

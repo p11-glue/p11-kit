@@ -431,6 +431,7 @@ c_tests += test-server
 sh_tests += \
 	p11-kit/test-objects.sh \
 	p11-kit/test-lists.sh \
+	p11-kit/test-version.sh \
 	p11-kit/test-server.sh \
 	p11-kit/test-list-mechanisms.sh \
 	p11-kit/test-list-tokens.sh \
@@ -656,6 +657,7 @@ EXTRA_DIST += \
 	p11-kit/test-objects.sh \
 	p11-kit/test-lists.sh \
 	p11-kit/test-messages.sh \
+	p11-kit/test-version.sh \
 	p11-kit/test-server.sh \
 	p11-kit/test-list-tokens.sh \
 	p11-kit/test-export-public.sh \
