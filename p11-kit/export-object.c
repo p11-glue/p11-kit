@@ -511,16 +511,63 @@ cleanup:
 	return ok;
 }
 
+/*
+ * Attributes of a certificate needed to export it and, with --chain,
+ * to find its issuer.  The subject and issuer are DER-encoded names;
+ * they are compared byte for byte, without parsing the certificate
+ * or verifying any signature.
+ */
+static const CK_ATTRIBUTE cert_template[] = {
+	{ CKA_CERTIFICATE_TYPE, },
+	{ CKA_VALUE, },
+	{ CKA_SUBJECT, },
+	{ CKA_ISSUER, },
+	{ CKA_TRUSTED, },
+};
+
+static bool
+certificate_attrs_valid (CK_ATTRIBUTE *attrs)
+{
+	CK_CERTIFICATE_TYPE cert_type;
+
+	if (!p11_attrs_find_ulong (attrs, CKA_CERTIFICATE_TYPE, &cert_type) ||
+	    cert_type != CKC_X_509) {
+		p11_message (_("unrecognized certificate type"));
+		return false;
+	}
+
+	if (!p11_attrs_find_valid (attrs, CKA_VALUE)) {
+		p11_message (_("no valid certificate value"));
+		return false;
+	}
+
+	return true;
+}
+
+static bool
+write_certificate_pem (CK_ATTRIBUTE *attrs,
+		       p11_buffer *buf)
+{
+	CK_ATTRIBUTE *attr = p11_attrs_find_valid (attrs, CKA_VALUE);
+
+	if (!attr ||
+	    !p11_pem_write (attr->pValue, attr->ulValueLen, "CERTIFICATE", buf)) {
+		p11_message (_("failed to convert DER to PEM"));
+		return false;
+	}
+
+	return true;
+}
+
 static bool
 export_certificate (P11KitIter *iter,
 		    p11_buffer *buf)
 {
-	CK_CERTIFICATE_TYPE cert_type;
 	CK_ATTRIBUTE template[] = {
 		{ CKA_CERTIFICATE_TYPE, },
 		{ CKA_VALUE, },
 	};
-	CK_ATTRIBUTE *attrs = NULL, *attr;
+	CK_ATTRIBUTE *attrs = NULL;
 	bool ok = false;
 
 	attrs = p11_attrs_buildn (NULL, template, 2);
@@ -531,32 +578,408 @@ export_certificate (P11KitIter *iter,
 		goto cleanup;
 	}
 
-	if (!p11_attrs_find_ulong (attrs, CKA_CERTIFICATE_TYPE, &cert_type) ||
-	    cert_type != CKC_X_509) {
-		p11_message (_("unrecognized certificate type"));
+	if (!certificate_attrs_valid (attrs))
 		goto cleanup;
-	}
 
-	attr = p11_attrs_find_valid (attrs, CKA_VALUE);
-	if (!attr) {
-		p11_message (_("no valid certificate value"));
-		goto cleanup;
-	}
-
-	if (!p11_pem_write (attr->pValue, attr->ulValueLen, "CERTIFICATE", buf)) {
-		p11_message (_("failed to convert DER to PEM"));
-		goto cleanup;
-	}
-
-	ok = true;
+	ok = write_certificate_pem (attrs, buf);
 
  cleanup:
 	p11_attrs_free (attrs);
 	return ok;
 }
 
+/* Load the certificate attributes of an arbitrary object on a session,
+ * in the same way p11_kit_iter_load_attributes() does for the current
+ * object of an iterator.  Attributes that the object does not have are
+ * left with a NULL value. */
+static CK_ATTRIBUTE *
+load_certificate_attrs (CK_FUNCTION_LIST_PTR module,
+			CK_SESSION_HANDLE session,
+			CK_OBJECT_HANDLE object)
+{
+	CK_ATTRIBUTE *attrs;
+	CK_ULONG i, count;
+	CK_RV rv;
+
+	attrs = p11_attrs_buildn (NULL, cert_template,
+				  sizeof (cert_template) / sizeof (cert_template[0]));
+	return_val_if_fail (attrs, NULL);
+	count = p11_attrs_count (attrs);
+
+	rv = (module->C_GetAttributeValue) (session, object, attrs, count);
+	switch (rv) {
+	case CKR_OK:
+	case CKR_ATTRIBUTE_TYPE_INVALID:
+	case CKR_ATTRIBUTE_SENSITIVE:
+	case CKR_BUFFER_TOO_SMALL:
+		break;
+	default:
+		p11_attrs_free (attrs);
+		return NULL;
+	}
+
+	for (i = 0; i < count; i++) {
+		if (attrs[i].ulValueLen == (CK_ULONG)-1 ||
+		    attrs[i].ulValueLen == 0) {
+			attrs[i].pValue = NULL;
+			attrs[i].ulValueLen = 0;
+		} else {
+			attrs[i].pValue = malloc (attrs[i].ulValueLen);
+			if (!attrs[i].pValue) {
+				p11_attrs_free (attrs);
+				return NULL;
+			}
+		}
+	}
+
+	rv = (module->C_GetAttributeValue) (session, object, attrs, count);
+	switch (rv) {
+	case CKR_OK:
+	case CKR_ATTRIBUTE_TYPE_INVALID:
+	case CKR_ATTRIBUTE_SENSITIVE:
+		break;
+	default:
+		p11_attrs_free (attrs);
+		return NULL;
+	}
+
+	for (i = 0; i < count; i++) {
+		if (attrs[i].ulValueLen == (CK_ULONG)-1 ||
+		    attrs[i].ulValueLen == 0) {
+			free (attrs[i].pValue);
+			attrs[i].pValue = NULL;
+			attrs[i].ulValueLen = 0;
+		}
+	}
+
+	return attrs;
+}
+
+static bool
+attr_value_equal (const CK_ATTRIBUTE *one,
+		  const CK_ATTRIBUTE *two)
+{
+	return one && two &&
+		one->ulValueLen == two->ulValueLen &&
+		memcmp (one->pValue, two->pValue, one->ulValueLen) == 0;
+}
+
+/* DER encodings of the certificates already in the chain, used to
+ * avoid exporting a certificate twice and to detect cycles. */
+typedef struct {
+	unsigned char **values;
+	size_t *lengths;
+	size_t count;
+	size_t allocated;
+} SeenCertificates;
+
+static bool
+seen_certificates_contains (const SeenCertificates *seen,
+			    const CK_ATTRIBUTE *value)
+{
+	size_t i;
+
+	for (i = 0; i < seen->count; i++) {
+		if (seen->lengths[i] == value->ulValueLen &&
+		    memcmp (seen->values[i], value->pValue, value->ulValueLen) == 0)
+			return true;
+	}
+
+	return false;
+}
+
+static bool
+seen_certificates_add (SeenCertificates *seen,
+		       const CK_ATTRIBUTE *value)
+{
+	unsigned char *copy;
+
+	if (seen->count == seen->allocated) {
+		size_t allocated = seen->allocated ? seen->allocated * 2 : 8;
+		unsigned char **values;
+		size_t *lengths;
+
+		values = reallocarray (seen->values, allocated,
+				       sizeof (unsigned char *));
+		if (!values)
+			return false;
+		seen->values = values;
+
+		lengths = reallocarray (seen->lengths, allocated,
+					sizeof (size_t));
+		if (!lengths)
+			return false;
+		seen->lengths = lengths;
+		seen->allocated = allocated;
+	}
+
+	copy = malloc (value->ulValueLen);
+	if (!copy)
+		return false;
+	memcpy (copy, value->pValue, value->ulValueLen);
+
+	seen->values[seen->count] = copy;
+	seen->lengths[seen->count] = value->ulValueLen;
+	seen->count++;
+	return true;
+}
+
+static void
+seen_certificates_uninit (SeenCertificates *seen)
+{
+	size_t i;
+
+	for (i = 0; i < seen->count; i++)
+		free (seen->values[i]);
+	free (seen->values);
+	free (seen->lengths);
+}
+
+/*
+ * Decide whether candidate is a better issuer than the current best.
+ * Cross-signed certificates can share a subject; prefer a trusted
+ * certificate, and otherwise the lexicographically smallest DER
+ * encoding, so that the result does not depend on the order in which
+ * the token returns the objects.
+ */
+static bool
+issuer_candidate_is_better (CK_ATTRIBUTE *candidate,
+			    CK_ATTRIBUTE *best)
+{
+	CK_ATTRIBUTE *candidate_value, *best_value;
+	CK_BBOOL candidate_trusted = CK_FALSE, best_trusted = CK_FALSE;
+	int cmp;
+
+	if (!best)
+		return true;
+
+	p11_attrs_find_bool (candidate, CKA_TRUSTED, &candidate_trusted);
+	p11_attrs_find_bool (best, CKA_TRUSTED, &best_trusted);
+	if (candidate_trusted != best_trusted)
+		return candidate_trusted == CK_TRUE;
+
+	candidate_value = p11_attrs_find_valid (candidate, CKA_VALUE);
+	best_value = p11_attrs_find_valid (best, CKA_VALUE);
+	cmp = memcmp (candidate_value->pValue, best_value->pValue,
+		      candidate_value->ulValueLen < best_value->ulValueLen ?
+		      candidate_value->ulValueLen : best_value->ulValueLen);
+	if (cmp != 0)
+		return cmp < 0;
+	return candidate_value->ulValueLen < best_value->ulValueLen;
+}
+
+/*
+ * Find the issuer certificate on the same token: a certificate whose
+ * subject equals the given issuer name.  On success *result holds the
+ * attributes of the chosen certificate, or NULL if there is none.
+ * *cycle is set when matching certificates exist but all of them are
+ * already part of the chain.
+ */
+static bool
+find_issuer_certificate (CK_FUNCTION_LIST_PTR module,
+			 CK_SESSION_HANDLE session,
+			 const CK_ATTRIBUTE *issuer,
+			 const SeenCertificates *seen,
+			 CK_ATTRIBUTE **result,
+			 bool *cycle)
+{
+	CK_OBJECT_CLASS klass = CKO_CERTIFICATE;
+	CK_ATTRIBUTE template[] = {
+		{ CKA_CLASS, &klass, sizeof (klass) },
+		{ CKA_SUBJECT, issuer->pValue, issuer->ulValueLen },
+	};
+	CK_OBJECT_HANDLE *objects = NULL;
+	size_t count = 0, allocated = 0, i;
+	CK_ATTRIBUTE *best = NULL;
+	bool ok = false;
+	CK_RV rv;
+
+	*result = NULL;
+	*cycle = false;
+
+	rv = (module->C_FindObjectsInit) (session, template,
+					  sizeof (template) / sizeof (template[0]));
+	if (rv != CKR_OK) {
+		p11_message (_("failed to find issuer certificate: %s"),
+			     p11_kit_strerror (rv));
+		return false;
+	}
+
+	for (;;) {
+		CK_OBJECT_HANDLE batch[16];
+		CK_ULONG n_batch = 0;
+
+		rv = (module->C_FindObjects) (session, batch,
+					      sizeof (batch) / sizeof (batch[0]),
+					      &n_batch);
+		if (rv != CKR_OK) {
+			p11_message (_("failed to find issuer certificate: %s"),
+				     p11_kit_strerror (rv));
+			goto cleanup;
+		}
+		if (n_batch == 0)
+			break;
+
+		if (count + n_batch > allocated) {
+			CK_OBJECT_HANDLE *grown;
+
+			allocated = (count + n_batch) * 2;
+			grown = reallocarray (objects, allocated,
+					      sizeof (CK_OBJECT_HANDLE));
+			if (!grown) {
+				p11_message (_("failed to allocate memory"));
+				goto cleanup;
+			}
+			objects = grown;
+		}
+		memcpy (objects + count, batch,
+			n_batch * sizeof (CK_OBJECT_HANDLE));
+		count += n_batch;
+	}
+
+	ok = true;
+
+ cleanup:
+	(module->C_FindObjectsFinal) (session);
+	if (!ok) {
+		free (objects);
+		return false;
+	}
+
+	for (i = 0; i < count; i++) {
+		CK_ATTRIBUTE *attrs, *value;
+		CK_CERTIFICATE_TYPE cert_type;
+
+		attrs = load_certificate_attrs (module, session, objects[i]);
+		if (!attrs)
+			continue;
+
+		if (!p11_attrs_find_ulong (attrs, CKA_CERTIFICATE_TYPE, &cert_type) ||
+		    cert_type != CKC_X_509 ||
+		    !(value = p11_attrs_find_valid (attrs, CKA_VALUE))) {
+			p11_attrs_free (attrs);
+			continue;
+		}
+
+		if (seen_certificates_contains (seen, value)) {
+			*cycle = true;
+			p11_attrs_free (attrs);
+			continue;
+		}
+
+		if (issuer_candidate_is_better (attrs, best)) {
+			p11_attrs_free (best);
+			best = attrs;
+		} else {
+			p11_attrs_free (attrs);
+		}
+	}
+
+	free (objects);
+	*result = best;
+	return true;
+}
+
+#define MAX_CHAIN_LENGTH 64
+
+/*
+ * Export a certificate followed by its issuers, leaf first, until a
+ * self-signed certificate is reached.  The issuers are looked up on
+ * the same token as the matched certificate.  If the chain cannot be
+ * completed, the certificates found so far are still written to buf,
+ * a message is printed, and *complete is set to false.  Returns false
+ * only on a hard error, in which case nothing should be output.
+ */
+static bool
+export_certificate_chain (P11KitIter *iter,
+			  p11_buffer *buf,
+			  bool *complete)
+{
+	CK_FUNCTION_LIST_PTR module = p11_kit_iter_get_module (iter);
+	CK_SESSION_HANDLE session = p11_kit_iter_get_session (iter);
+	CK_ATTRIBUTE *attrs = NULL;
+	SeenCertificates seen = { 0 };
+	bool ok = false;
+	size_t depth;
+
+	*complete = false;
+
+	attrs = p11_attrs_buildn (NULL, cert_template,
+				  sizeof (cert_template) / sizeof (cert_template[0]));
+	return_val_if_fail (attrs, false);
+
+	if (p11_kit_iter_load_attributes (iter, attrs, p11_attrs_count (attrs)) != CKR_OK) {
+		p11_message (_("failed to retrieve attributes"));
+		goto cleanup;
+	}
+
+	if (!certificate_attrs_valid (attrs))
+		goto cleanup;
+
+	for (depth = 0; depth < MAX_CHAIN_LENGTH; depth++) {
+		CK_ATTRIBUTE *subject, *issuer, *next = NULL;
+		bool cycle = false;
+
+		if (!write_certificate_pem (attrs, buf))
+			goto cleanup;
+
+		if (!seen_certificates_add (&seen,
+					    p11_attrs_find_valid (attrs, CKA_VALUE))) {
+			p11_message (_("failed to allocate memory"));
+			goto cleanup;
+		}
+
+		subject = p11_attrs_find_valid (attrs, CKA_SUBJECT);
+		issuer = p11_attrs_find_valid (attrs, CKA_ISSUER);
+		if (!issuer) {
+			p11_message (_("certificate has no issuer attribute, "
+				       "chain is incomplete"));
+			ok = true;
+			goto cleanup;
+		}
+
+		/* A self-signed certificate ends the chain. */
+		if (attr_value_equal (subject, issuer)) {
+			*complete = true;
+			ok = true;
+			goto cleanup;
+		}
+
+		/* The iterator preloads its results and finishes its
+		 * search before returning the first object (it is not
+		 * created with P11_KIT_ITER_BUSY_SESSIONS), so the
+		 * session can be used for another search here. */
+		if (!find_issuer_certificate (module, session, issuer,
+					      &seen, &next, &cycle))
+			goto cleanup;
+
+		if (!next) {
+			if (cycle)
+				p11_message (_("certificate chain contains a cycle, "
+					       "chain is incomplete"));
+			else
+				p11_message (_("issuer certificate not found on the token, "
+					       "chain is incomplete"));
+			ok = true;
+			goto cleanup;
+		}
+
+		p11_attrs_free (attrs);
+		attrs = next;
+	}
+
+	p11_message (_("certificate chain is too long, chain is incomplete"));
+	ok = true;
+
+ cleanup:
+	p11_attrs_free (attrs);
+	seen_certificates_uninit (&seen);
+	return ok;
+}
+
 static int
-export_object (p11_tool *tool)
+export_object (p11_tool *tool,
+	       bool chain)
 {
 	int ret = 1;
 	CK_RV rv;
@@ -564,6 +987,7 @@ export_object (p11_tool *tool)
 	CK_OBJECT_CLASS klass;
 	CK_ATTRIBUTE attr = { CKA_CLASS, &klass, sizeof (klass) };
 	p11_buffer buf;
+	bool complete = true;
 
 	if (!p11_buffer_init (&buf, 0))
 		return_val_if_reached (1);
@@ -589,10 +1013,19 @@ export_object (p11_tool *tool)
 		goto cleanup;
 	}
 
+	if (chain && klass != CKO_CERTIFICATE) {
+		p11_message (_("--chain can only be used with a certificate"));
+		goto cleanup;
+	}
+
 	switch (klass) {
 	case CKO_CERTIFICATE:
-		if (!export_certificate (iter, &buf))
+		if (chain) {
+			if (!export_certificate_chain (iter, &buf, &complete))
+				goto cleanup;
+		} else if (!export_certificate (iter, &buf)) {
 			goto cleanup;
+		}
 		break;
 	case CKO_PUBLIC_KEY:
 		if (!export_pubkey (iter, &buf))
@@ -608,7 +1041,7 @@ export_object (p11_tool *tool)
 		goto cleanup;
 	}
 
-	ret = 0;
+	ret = complete ? 0 : 1;
 
 cleanup:
 	p11_buffer_uninit (&buf);
@@ -623,6 +1056,7 @@ p11_kit_export_object (int argc,
 {
 	int opt, ret = 2;
 	bool login = false;
+	bool chain = false;
 	p11_tool *tool = NULL;
 	const char *provider = NULL;
 
@@ -632,6 +1066,7 @@ p11_kit_export_object (int argc,
 		opt_help = 'h',
 		opt_login = 'l',
 		opt_provider = CHAR_MAX + 2,
+		opt_chain = CHAR_MAX + 3,
 	};
 
 	struct option options[] = {
@@ -640,6 +1075,7 @@ p11_kit_export_object (int argc,
 		{ "help", no_argument, NULL, opt_help },
 		{ "login", no_argument, NULL, opt_login },
 		{ "provider", required_argument, NULL, opt_provider },
+		{ "chain", no_argument, NULL, opt_chain },
 		{ 0 },
 	};
 
@@ -647,6 +1083,7 @@ p11_kit_export_object (int argc,
 		{ 0, "usage: p11-kit export-object pkcs11:token" },
 		{ opt_login, "login to the token" },
 		{ opt_provider, "specify the module to use" },
+		{ opt_chain, "export the certificate chain" },
 		{ 0 },
 	};
 
@@ -666,6 +1103,9 @@ p11_kit_export_object (int argc,
 			break;
 		case opt_provider:
 			provider = optarg;
+			break;
+		case opt_chain:
+			chain = true;
 			break;
 		case '?':
 			return 2;
@@ -701,7 +1141,7 @@ p11_kit_export_object (int argc,
 
 	p11_tool_set_login (tool, login);
 
-	ret = export_object (tool);
+	ret = export_object (tool, chain);
 
  cleanup:
 	p11_tool_free (tool);
