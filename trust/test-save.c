@@ -293,6 +293,9 @@ test_directory_empty (void)
 	p11_save_dir *dir;
 	char *subdir;
 	bool ret;
+#ifdef OS_UNIX
+	struct stat st;
+#endif
 
 	if (asprintf (&subdir, "%s/%s", test.directory, "extract-dir") < 0)
 		assert_not_reached ();
@@ -302,6 +305,13 @@ test_directory_empty (void)
 
 	ret = p11_save_finish_directory (dir, true);
 	assert_num_eq (true, ret);
+
+#ifdef OS_UNIX
+	/* The owner must be able to remove the extracted directory */
+	assert (stat (subdir, &st) >= 0);
+	assert_num_eq (S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH,
+	               st.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO));
+#endif
 
 	test_check_directory (subdir, (NULL, NULL));
 
@@ -521,6 +531,12 @@ test_directory_overwrite (void)
 	      p11_save_write_and_finish (p11_save_open_file_in (dir, "third-file", NULL), "", 0) &&
 	      p11_save_finish_directory (dir, true);
 	assert (ret && dir);
+
+#ifdef OS_UNIX
+	/* Simulate a read-only directory left by previous versions */
+	assert (chmod (subdir, S_IRUSR | S_IXUSR | S_IRGRP |
+	                       S_IXGRP | S_IROTH | S_IXOTH) >= 0);
+#endif
 
 	/* Now the actual test, using the same directory */
 	dir = p11_save_open_directory (subdir, P11_SAVE_OVERWRITE);
