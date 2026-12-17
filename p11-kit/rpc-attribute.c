@@ -657,6 +657,17 @@ p11_rpc_message_get_attribute_recursive (p11_rpc_message *msg,
 	if (!p11_rpc_buffer_get_uint32 (buffer, offset, &length))
 		return false;
 
+	value_type = map_attribute_to_value_type (type);
+
+	/* A CK_ULONG value is always encoded as 64 bits, but the length
+	 * is the sender's sizeof (CK_ULONG): 4 from a peer where it is 32
+	 * bits (ILP32, or LLP64 Windows), 8 from an LP64 one.  Take it at
+	 * our own size, so that peers with different data models can talk
+	 * to each other. */
+	if (value_type == P11_RPC_VALUE_ULONG &&
+	    (length == sizeof (uint32_t) || length == sizeof (uint64_t)))
+		length = sizeof (CK_ULONG);
+
 	if (length == 0) {
 		attr->pValue = NULL;
 	} else if (msg != NULL) {
@@ -669,7 +680,6 @@ p11_rpc_message_get_attribute_recursive (p11_rpc_message *msg,
 		return false;
 	}
 
-	value_type = map_attribute_to_value_type (type);
 	assert (value_type < ELEMS (p11_rpc_attribute_serializers));
 	serializer = &p11_rpc_attribute_serializers[value_type];
 	assert (serializer != NULL);
