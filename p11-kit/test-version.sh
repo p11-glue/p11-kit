@@ -28,6 +28,12 @@ test_p11_kit_version() {
 }
 
 test_trust_version() {
+	# The trust tool is not built without libtasn1
+	# (e.g. the "no-asn1" CI jobs).
+	test -x "$abs_top_builddir/trust/trust" || {
+		skip "trust tool not built"
+		return
+	}
 	check_version trust/trust trust
 }
 
