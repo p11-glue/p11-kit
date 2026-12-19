@@ -55,7 +55,11 @@ p11_get_upeer_id (int cfd, uid_t *uid, uid_t *gid, pid_t *pid)
 {
 	int ret;
 #if defined(SO_PEERCRED)
+#ifdef __OpenBSD__
+	struct sockpeercred cr;
+#else
 	struct ucred cr;
+#endif
 	socklen_t cr_len;
 
 	cr_len = sizeof (cr);
