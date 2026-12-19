@@ -23,7 +23,8 @@ libp11_common_sources = [
 
 libp11_common = static_library('p11-common', libp11_common_sources,
                                gnu_symbol_visibility: 'hidden',
-                               include_directories: configinc)
+                               include_directories: configinc,
+                               dependencies: thread_deps)
 
 libp11_common_dep = declare_dependency(include_directories: [configinc,
                                                              commoninc],
