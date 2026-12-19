@@ -56,6 +56,7 @@ local -a formats=(
 
 _arguments -S \
   '(-h --help)'{-h,--help}'[show a help message a exit]' \
+  '--version[show the version number and exit]' \
   '1:trust command:->command' \
   '*:: :->argument'
 

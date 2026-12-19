@@ -6,7 +6,7 @@ _p11-kit()
     _init_completion || return
 
     if [[ $cur == -* ]]; then
-        local opts="--help --verbose -q --quiet"
+        local opts="--help --version --verbose -q --quiet"
         COMPREPLY=( $(compgen -W "$opts" -- "$cur") )
         return
     elif [[ $cword -eq 1 ]]; then
