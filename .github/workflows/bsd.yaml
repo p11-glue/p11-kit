@@ -1,0 +1,32 @@
+name: bsd
+on: [push, pull_request]
+
+jobs:
+  openbsd:
+    runs-on: ubuntu-latest
+    steps:
+      # Checkout repo
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          prepare: |
+            pkg_add -I bash gettext-tools libffi libtasn1 meson
+          run: |
+            sh build/bsd-build.sh
+
+  freebsd:
+    runs-on: ubuntu-latest
+    steps:
+      # Checkout repo
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg install -y bash gettext-tools libffi libtasn1 meson ninja pkgconf
+          run: |
+            sh build/bsd-build.sh
