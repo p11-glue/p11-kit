@@ -90,7 +90,7 @@ endif
 if get_option('man')
   xsltproc = find_program('xsltproc')
   xsltproc_xsl = 'http://docbook.sourceforge.net/release/xsl/current/manpages/docbook.xsl'
-  if run_command([xsltproc, '--nonet', xsltproc_xsl]).returncode() != 0
+  if run_command([xsltproc, '--nonet', xsltproc_xsl], check: false).returncode() != 0
     error('Docbook stylesheet for manpages is missing')
   endif
 
