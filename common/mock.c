@@ -3582,6 +3582,7 @@ mock_C_GenerateKeyPair (CK_SESSION_HANDLE session,
                         CK_OBJECT_HANDLE_PTR private_key)
 {
 	CK_ATTRIBUTE *attrs;
+	CK_ATTRIBUTE *param_set;
 	CK_ATTRIBUTE value;
 	Session *sess;
 	CK_BBOOL token;
@@ -3597,6 +3598,10 @@ mock_C_GenerateKeyPair (CK_SESSION_HANDLE session,
 	sess = p11_dict_get (the_sessions, handle_to_pointer (session));
 	if (!sess)
 		return CKR_SESSION_HANDLE_INVALID;
+
+	if (p11_attrs_findn (private_key_template, private_key_count, CKA_PARAMETER_SET) ||
+	    p11_attrs_findn (private_key_template, private_key_count, CKA_EC_PARAMS))
+		return CKR_TEMPLATE_INCONSISTENT;
 
 	if (mechanism->mechanism == CKM_MOCK_GENERATE) {
 		if (!mechanism->pParameter || mechanism->ulParameterLen != 9 ||
@@ -3626,6 +3631,10 @@ mock_C_GenerateKeyPair (CK_SESSION_HANDLE session,
 
 	attrs = p11_attrs_buildn (NULL, private_key_template, private_key_count);
 	attrs = p11_attrs_buildn (attrs, &value, 1);
+
+	param_set = p11_attrs_findn (public_key_template, public_key_count, CKA_PARAMETER_SET);
+	if (param_set != NULL)
+		attrs = p11_attrs_buildn (attrs, param_set, 1);
 
 	*private_key = ++unique_identifier;
 	if (p11_attrs_find_bool (attrs, CKA_TOKEN, &token) && token)
