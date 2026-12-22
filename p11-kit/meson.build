@@ -408,6 +408,10 @@ if get_option('test')
          find_program('test-objects.sh'),
          env: p11_kit_tests_env)
 
+    test('test-export-chain.sh',
+         find_program('test-export-chain.sh'),
+         env: p11_kit_tests_env)
+
     test('test-lists.sh',
          find_program('test-lists.sh'),
          env: p11_kit_tests_env)
@@ -488,7 +492,8 @@ if get_option('test')
                    'mock-eleven': ['mock-module-ep9.c'],
                    'mock-twelve': ['mock-module-ep10.c'],
                    'mock-thirteen': ['mock-module-ep11.c'],
-                   'mock-fourteen': ['mock-module-ep12.c']
+                   'mock-fourteen': ['mock-module-ep12.c'],
+                   'mock-fifteen': ['mock-module-ep13.c']
                  }
 
   if host_system != 'windows'
