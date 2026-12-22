@@ -363,9 +363,10 @@ p11_save_open_directory (const char *path,
 		}
 #ifdef OS_UNIX
 		/*
-		 * If the directory exists on unix, we may have restricted
-		 * the directory permissions to read-only. We have to change
-		 * them back to writable in order for things to work.
+		 * If the directory exists on unix, previous versions may
+		 * have restricted the directory permissions to read-only.
+		 * We have to change them back to writable in order for
+		 * things to work.
 		 */
 		fd = open (path, O_RDONLY | O_CLOEXEC | O_DIRECTORY);
 		if (fd < 0) {
@@ -638,9 +639,14 @@ p11_save_finish_directory (p11_save_dir *dir,
 			ret = cleanup_directory (dir->path, dir->cache);
 
 #ifdef OS_UNIX
-		/* Try to set the mode of the directory to readable */
-		if (ret && chmod (dir->path, S_IRUSR | S_IXUSR | S_IRGRP |
-		                             S_IXGRP | S_IROTH | S_IXOTH) < 0) {
+		/*
+		 * Try to set the mode of the directory to readable by
+		 * everyone and writable by the owner, so that the owner
+		 * can remove the extracted files again.
+		 */
+		if (ret && chmod (dir->path, S_IRUSR | S_IWUSR | S_IXUSR |
+		                             S_IRGRP | S_IXGRP |
+		                             S_IROTH | S_IXOTH) < 0) {
 			p11_message_err (errno, _("couldn't set directory permissions: %s"), dir->path);
 			ret = false;
 		}
