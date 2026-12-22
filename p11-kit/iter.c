@@ -660,18 +660,25 @@ move_next_session (P11KitIter *iter)
 			return finish_iterating (iter, rv);
 
 		if (iter->session != 0) {
-			if (iter->with_login &&
-			    (iter->pin_value != NULL || iter->pin_source != NULL)) {
-				P11KitPin *pin;
+			if (iter->with_login) {
+				/* The token authenticats user by
+				 * itself; we still need to call
+				 * C_Login but with NULL */
+				if (iter->token_info.flags & CKF_PROTECTED_AUTHENTICATION_PATH) {
+					rv = (iter->module->C_Login) (iter->session, CKU_USER,
+								      NULL, 0);
+				} else if ((iter->pin_value != NULL || iter->pin_source != NULL)) {
+					P11KitPin *pin;
 
-				pin = request_pin (iter);
-				if (!pin)
-					continue;
+					pin = request_pin (iter);
+					if (!pin)
+						continue;
 
-				rv = (iter->module->C_Login) (iter->session, CKU_USER,
-							      (unsigned char *) p11_kit_pin_get_value (pin, NULL),
-							      p11_kit_pin_get_length (pin));
-				p11_kit_pin_unref (pin);
+					rv = (iter->module->C_Login) (iter->session, CKU_USER,
+								      (unsigned char *) p11_kit_pin_get_value (pin, NULL),
+								      p11_kit_pin_get_length (pin));
+					p11_kit_pin_unref (pin);
+				}
 				if (rv != CKR_OK)
 					return finish_iterating (iter, rv);
 			}
