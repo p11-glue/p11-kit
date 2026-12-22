@@ -237,6 +237,10 @@ $ p11-kit export-object pkcs11:object_on_token
 
 	<variablelist>
 		<varlistentry>
+			<term><option>--stapled</option></term>
+			<listitem><para>Export the certificate with its attached extensions merged into it, similar to <command>p11tool --export-stapled</command>. The matched object has to be an X.509 certificate. Attached extensions are separate objects on the same token, matched to the certificate by its subject public key info, as used by the trust module to constrain a trust anchor. An attached extension replaces an existing extension with the same OID, and attached extensions with a new OID are appended. If the certificate has no attached extensions, it is exported as it is. Note that the signature of the exported certificate no longer covers the modified contents, which is expected for trust anchors, whose signatures are not verified.</para></listitem>
+		</varlistentry>
+		<varlistentry>
 			<term><option>--login</option></term>
 			<listitem><para>Authenticate to the token before enumerating objects. The PIN value is read from either the <literal>pin-value</literal> attribute in the URI or from the terminal.</para></listitem>
 		</varlistentry>
