@@ -574,6 +574,173 @@ test_directory_overwrite (void)
 	free (subdir);
 }
 
+#ifdef OS_UNIX
+
+struct capture {
+	char *filename;
+	int saved;
+};
+
+static void
+capture_start (struct capture *capture)
+{
+	int fd;
+
+	if (asprintf (&capture->filename, "%s/%s", test.directory,
+	              "capture.txt") < 0)
+		assert_not_reached ();
+
+	assert (fflush (stdout) >= 0);
+	capture->saved = dup (STDOUT_FILENO);
+	assert (capture->saved >= 0);
+
+	fd = open (capture->filename, O_WRONLY | O_CREAT | O_TRUNC,
+	           S_IRUSR | S_IWUSR);
+	assert (fd >= 0);
+	assert (dup2 (fd, STDOUT_FILENO) >= 0);
+	close (fd);
+}
+
+static char *
+capture_stop (struct capture *capture)
+{
+	struct stat st;
+	char *contents;
+	int fd;
+
+	assert (fflush (stdout) >= 0);
+	assert (dup2 (capture->saved, STDOUT_FILENO) >= 0);
+	close (capture->saved);
+
+	fd = open (capture->filename, O_RDONLY);
+	assert (fd >= 0);
+	assert (fstat (fd, &st) >= 0);
+
+	contents = malloc (st.st_size + 1);
+	assert_ptr_not_null (contents);
+	assert_num_eq ((long)st.st_size, (long)read (fd, contents, st.st_size));
+	contents[st.st_size] = '\0';
+	close (fd);
+
+	assert (unlink (capture->filename) >= 0);
+	free (capture->filename);
+	return contents;
+}
+
+static void
+test_verbose_file (void)
+{
+	struct capture capture;
+	p11_save_file *file;
+	char *filename;
+	char *expected;
+	char *output;
+	bool ret;
+
+	/* A verbose write lists the file, a plain write stays silent,
+	 * an aborted verbose write lists nothing, and a unique write
+	 * lists the name that was actually chosen. */
+	write_zero_file (test.directory, "unique.txt");
+
+	capture_start (&capture);
+
+	if (asprintf (&filename, "%s/%s", test.directory, "verbose.txt") < 0)
+		assert_not_reached ();
+	file = p11_save_open_file (filename, NULL, P11_SAVE_VERBOSE);
+	assert_ptr_not_null (file);
+	ret = p11_save_write_and_finish (file, test_text, strlen (test_text));
+	assert_num_eq (true, ret);
+	free (filename);
+
+	if (asprintf (&filename, "%s/%s", test.directory, "plain.txt") < 0)
+		assert_not_reached ();
+	file = p11_save_open_file (filename, NULL, 0);
+	assert_ptr_not_null (file);
+	ret = p11_save_write_and_finish (file, test_text, strlen (test_text));
+	assert_num_eq (true, ret);
+	free (filename);
+
+	if (asprintf (&filename, "%s/%s", test.directory, "aborted.txt") < 0)
+		assert_not_reached ();
+	file = p11_save_open_file (filename, NULL, P11_SAVE_VERBOSE);
+	assert_ptr_not_null (file);
+	ret = p11_save_finish_file (file, NULL, false);
+	assert_num_eq (true, ret);
+	free (filename);
+
+	if (asprintf (&filename, "%s/%s", test.directory, "unique.txt") < 0)
+		assert_not_reached ();
+	file = p11_save_open_file (filename, NULL,
+	                           P11_SAVE_VERBOSE | P11_SAVE_UNIQUE);
+	assert_ptr_not_null (file);
+	ret = p11_save_write_and_finish (file, test_text, strlen (test_text));
+	assert_num_eq (true, ret);
+	free (filename);
+
+	output = capture_stop (&capture);
+
+	if (asprintf (&expected, "%s/verbose.txt\n%s/unique.txt.1\n",
+	              test.directory, test.directory) < 0)
+		assert_not_reached ();
+	assert_str_eq (expected, output);
+	free (expected);
+	free (output);
+
+	test_check_data (test.directory, "verbose.txt",
+	                 test_text, strlen (test_text));
+	test_check_data (test.directory, "plain.txt",
+	                 test_text, strlen (test_text));
+	test_check_file (test.directory, "unique.txt",
+	                 SRCDIR "/trust/fixtures/empty-file");
+	test_check_data (test.directory, "unique.txt.1",
+	                 test_text, strlen (test_text));
+}
+
+static void
+test_verbose_directory (void)
+{
+	struct capture capture;
+	p11_save_dir *dir;
+	char *subdir;
+	char *expected;
+	char *output;
+	bool ret;
+
+	if (asprintf (&subdir, "%s/%s", test.directory, "extract-dir") < 0)
+		assert_not_reached ();
+
+	capture_start (&capture);
+
+	dir = p11_save_open_directory (subdir, P11_SAVE_VERBOSE);
+	assert_ptr_not_null (dir);
+
+	ret = p11_save_write_and_finish (p11_save_open_file_in (dir, "file", ".txt"),
+	                                 test_text, 5) &&
+	      p11_save_write_and_finish (p11_save_open_file_in (dir, "file", ".txt"),
+	                                 test_text, 10) &&
+	      p11_save_symlink_in (dir, "link", ".0", "/destination") &&
+	      p11_save_finish_directory (dir, true);
+	assert_num_eq (true, ret);
+
+	output = capture_stop (&capture);
+
+	if (asprintf (&expected, "%s/file.txt\n%s/file.1.txt\n%s/link.0\n",
+	              subdir, subdir, subdir) < 0)
+		assert_not_reached ();
+	assert_str_eq (expected, output);
+	free (expected);
+	free (output);
+
+	test_check_directory (subdir, ("file.txt", "file.1.txt", "link.0", NULL));
+	test_check_data (subdir, "file.txt", test_text, 5);
+	test_check_data (subdir, "file.1.txt", test_text, 10);
+	test_check_symlink (subdir, "link.0", "/destination");
+	assert (rmdir (subdir) >= 0);
+	free (subdir);
+}
+
+#endif /* OS_UNIX */
+
 int
 main (int argc,
       char *argv[])
@@ -599,5 +766,9 @@ main (int argc,
 	p11_test (test_directory_dups, "/save/test_directory_dups");
 	p11_test (test_directory_exists, "/save/test_directory_exists");
 	p11_test (test_directory_overwrite, "/save/test_directory_overwrite");
+#ifdef OS_UNIX
+	p11_test (test_verbose_file, "/save/test_verbose_file");
+	p11_test (test_verbose_directory, "/save/test_verbose_directory");
+#endif
 	return p11_test_run (argc, argv);
 }

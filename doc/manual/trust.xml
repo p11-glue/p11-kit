@@ -59,7 +59,9 @@
 		<varlistentry>
 			<term><option>-v, --verbose</option></term>
 			<listitem><para>Run in verbose mode with debug
-			output.</para></listitem>
+			output. With the <command>extract</command> command,
+			the path of each file or symlink written is also
+			printed to the standard output, one per line.</para></listitem>
 		</varlistentry>
 		<varlistentry>
 			<term><option>-q, --quiet</option></term>
@@ -304,6 +306,15 @@ $ trust extract --format=x509-directory --filter=ca-anchors /path/to/directory
 		<varlistentry>
 			<term><option>--overwrite</option></term>
 			<listitem><para>Overwrite output file or directory.</para></listitem>
+		</varlistentry>
+		<varlistentry>
+			<term><option>-v, --verbose</option></term>
+			<listitem><para>Print the path of each file or symlink
+			written to the standard output, one per line. This
+			is useful with directory formats such as
+			<option>pem-directory-hash</option>, which write many
+			files. Without this option, nothing is printed on
+			success.</para></listitem>
 		</varlistentry>
 		<varlistentry>
 			<term><option>--purpose=&lt;usage&gt;</option></term>
