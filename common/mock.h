@@ -390,6 +390,11 @@ CK_RV        mock_C_Login                                (CK_SESSION_HANDLE sess
                                                           CK_UTF8CHAR_PTR pin,
                                                           CK_ULONG pin_len);
 
+CK_RV        mock_C_Login__protected_authentication_path (CK_SESSION_HANDLE session,
+                                                          CK_USER_TYPE user_type,
+                                                          CK_UTF8CHAR_PTR pin,
+                                                          CK_ULONG pin_len);
+
 CK_RV        mock_C_Login__invalid_handle                (CK_SESSION_HANDLE session,
                                                           CK_USER_TYPE user_type,
                                                           CK_UTF8CHAR_PTR pin,
