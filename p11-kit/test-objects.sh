@@ -179,6 +179,34 @@ EOF
 	fi
 }
 
+test_list_private_with_protected_authentication_path() {
+	cat > list.exp <<EOF
+Object: #0
+    uri: pkcs11:model=NOLOGIN%20MODEL;manufacturer=NOLOGIN%20MANUFACTURER;serial=NOLOGIN%20SERIAL;token=NOLOGIN%20LABEL%20ONE;object=Private%20Capitalize%20Key;type=private
+    class: private-key
+    label: Private Capitalize Key
+    flags:
+          private
+Object: #1
+    uri: pkcs11:model=NOLOGIN%20MODEL;manufacturer=NOLOGIN%20MANUFACTURER;serial=NOLOGIN%20SERIAL;token=NOLOGIN%20LABEL%20ONE;object=Private%20prefix%20key;type=private
+    class: private-key
+    label: Private prefix key
+    flags:
+          private
+EOF
+
+	# mock-fifteen overrides C_Login to respect CKF_PROTECTED_AUTHENTICATION_PATH (i.e., expecting pin == NULL)
+	if ! "$abs_top_builddir"/p11-kit/p11-kit-testable list-objects --login --provider "$P11_MODULE_PATH"/mock-fifteen.so -q "pkcs11:type=private" > list.out; then
+		assert_fail "unable to run: p11-kit list-objects"
+	fi
+
+	: ${DIFF=diff}
+	if ! ${DIFF} list.exp list.out > list.diff; then
+		sed 's/^/# /' list.diff
+		assert_fail "output contains wrong result"
+	fi
+}
+
 test_list_exact() {
 	cat > list.exp <<EOF
 Object: #0
@@ -313,4 +341,5 @@ EOF
 run test_list_all test_list_with_type test_list_exact test_list_nonexistent \
     test_export_cert test_export_pubkey test_generate_keypair test_generate_keypair_nonexistent_token \
     test_delete_nonexistent_token \
-    test_list_private test_list_private_without_login
+    test_list_private test_list_private_without_login \
+    test_list_private_with_protected_authentication_path
