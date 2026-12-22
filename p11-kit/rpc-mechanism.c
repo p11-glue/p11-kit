@@ -2987,6 +2987,52 @@ static p11_rpc_mechanism_serializer p11_rpc_mechanism_serializers[] = {
 	{ CKM_SHA3_384_RSA_PKCS_PSS, p11_rpc_buffer_add_rsa_pkcs_pss_mechanism_value, p11_rpc_buffer_get_rsa_pkcs_pss_mechanism_value },
 	{ CKM_SHA3_512_RSA_PKCS_PSS, p11_rpc_buffer_add_rsa_pkcs_pss_mechanism_value, p11_rpc_buffer_get_rsa_pkcs_pss_mechanism_value },
 
+	/*
+	 * SHA-3.  None of these takes a parameter, but they are listed here
+	 * rather than in mechanism_has_no_parameters(): that would send the
+	 * mechanism type alone, and a server which does not know them yet
+	 * would read the has-parameter byte that follows from the next
+	 * field.  As plain byte arrays they go out with that byte, so such
+	 * a server still passes them on with a NULL parameter, and a stray
+	 * parameter reaches the module, which can reject it, instead of
+	 * being dropped.
+	 */
+	{ CKM_SHA3_224, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_256, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_384, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_512, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_224_HMAC, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_256_HMAC, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_384_HMAC, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_512_HMAC, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_224_KEY_GEN, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_256_KEY_GEN, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_384_KEY_GEN, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_512_KEY_GEN, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_224_KEY_DERIVATION, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_256_KEY_DERIVATION, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_384_KEY_DERIVATION, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_512_KEY_DERIVATION, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHAKE_128_KEY_DERIVATION, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHAKE_256_KEY_DERIVATION, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_224_RSA_PKCS, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_256_RSA_PKCS, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_384_RSA_PKCS, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_SHA3_512_RSA_PKCS, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_ECDSA_SHA3_224, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_ECDSA_SHA3_256, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_ECDSA_SHA3_384, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_ECDSA_SHA3_512, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_DSA_SHA3_224, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_DSA_SHA3_256, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_DSA_SHA3_384, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_DSA_SHA3_512, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	/* The DSA signatures with SHA-2 were missing for the same reason */
+	{ CKM_DSA_SHA224, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_DSA_SHA256, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_DSA_SHA384, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+	{ CKM_DSA_SHA512, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value },
+
 	/* DSA domain parameter generation */
 	{ CKM_DSA_PROBABILISTIC_PARAMETER_GEN, p11_rpc_buffer_add_dsa_parameter_gen_mechanism_value, p11_rpc_buffer_get_dsa_parameter_gen_mechanism_value },
 	{ CKM_DSA_SHAWE_TAYLOR_PARAMETER_GEN, p11_rpc_buffer_add_dsa_parameter_gen_mechanism_value, p11_rpc_buffer_get_dsa_parameter_gen_mechanism_value },
