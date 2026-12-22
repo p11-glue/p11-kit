@@ -300,7 +300,7 @@ prepare_jks_buffer (p11_enumerate *ex,
 	return_val_if_fail (aliases != NULL, false);
 
 	/* For every certificate */
-	while ((rv = p11_kit_iter_next (ex->iter)) == CKR_OK) {
+	while ((rv = p11_enumerate_next (ex)) == CKR_OK) {
 		count++;
 
 		/* The type of entry */

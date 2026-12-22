@@ -57,7 +57,7 @@ p11_extract_x509_file (p11_enumerate *ex,
 	p11_save_file *file;
 	CK_RV rv;
 
-	while ((rv = p11_kit_iter_next (ex->iter)) == CKR_OK) {
+	while ((rv = p11_enumerate_next (ex)) == CKR_OK) {
 		if (found) {
 			p11_message (_("multiple certificates found but could only write one to file"));
 			break;
@@ -98,7 +98,7 @@ p11_extract_x509_directory (p11_enumerate *ex,
 	if (dir == NULL)
 		return false;
 
-	while ((rv = p11_kit_iter_next (ex->iter)) == CKR_OK) {
+	while ((rv = p11_enumerate_next (ex)) == CKR_OK) {
 		filename = p11_enumerate_filename (ex);
 		return_val_if_fail (filename != NULL, -1);
 
