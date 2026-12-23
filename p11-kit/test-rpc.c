@@ -43,6 +43,7 @@
 #include "p11-kit.h"
 #include "private.h"
 #include "rpc.h"
+#include "rpc-attribute.h"
 #include "rpc-mechanism.h"
 #include "rpc-message.h"
 #include "virtual.h"
@@ -59,6 +60,8 @@
 #ifdef OS_UNIX
 #include <unistd.h>
 #endif
+
+#define ELEMS(x) (sizeof (x) / sizeof (x[0]))
 
 static p11_virtual base;
 static unsigned int rpc_initialized = 0;
@@ -910,6 +913,80 @@ test_recursion_limit (void *module)
 	teardown_mock_module (rpc_module);
 }
 
+/*
+ * A client where CK_ULONG is another size asks for a ulong attribute
+ * with its own sizeof (CK_ULONG) as the buffer length.  The server has
+ * to give the module a buffer of its own size all the same.
+ */
+static void
+test_get_attribute_ulong_peer_size (void *module)
+{
+	uint32_t peer_lengths[] = { 4, 8 };
+	CK_FUNCTION_LIST_PTR rpc_module;
+	CK_SESSION_HANDLE session;
+	p11_rpc_message msg;
+	p11_buffer request;
+	p11_buffer response;
+	CK_ATTRIBUTE attr;
+	CK_ULONG value;
+	CK_ULONG rv;
+	uint32_t count;
+	size_t i;
+	bool ret;
+
+	rpc_module = setup_test_rpc_module (&test_normal_vtable, module, &session);
+
+	for (i = 0; i < ELEMS (peer_lengths); i++) {
+		p11_buffer_init (&request, 0);
+		p11_buffer_init (&response, 0);
+
+		/* The request, as a client would send it, with the length
+		 * written by hand since it need not be our own */
+		p11_rpc_message_init (&msg, &request, &request);
+		ret = p11_rpc_message_prep (&msg, P11_RPC_CALL_C_GetAttributeValue,
+		                            P11_RPC_REQUEST);
+		assert_num_eq (true, ret);
+		p11_rpc_message_write_ulong (&msg, session);
+		p11_rpc_message_write_ulong (&msg, MOCK_PUBLIC_KEY_PREFIX);
+		msg.signature = NULL;
+		p11_rpc_buffer_add_uint32 (&request, 1);
+		p11_rpc_buffer_add_uint32 (&request, CKA_CLASS);
+		p11_rpc_buffer_add_uint32 (&request, peer_lengths[i]);
+		assert (!p11_buffer_failed (&request));
+		p11_rpc_message_clear (&msg);
+
+		ret = p11_rpc_server_handle (&base.funcs, &request, &response);
+		assert_num_eq (true, ret);
+
+		p11_rpc_message_init (&msg, &response, &response);
+		ret = p11_rpc_message_parse (&msg, P11_RPC_RESPONSE);
+		assert_num_eq (true, ret);
+		msg.signature = NULL;
+
+		ret = p11_rpc_buffer_get_uint32 (&response, &msg.parsed, &count);
+		assert_num_eq (true, ret);
+		assert_num_eq (1, count);
+
+		value = 0;
+		attr.type = CKA_CLASS;
+		attr.pValue = &value;
+		attr.ulValueLen = sizeof (value);
+		ret = p11_rpc_buffer_get_attribute (&response, &msg.parsed, &attr);
+		assert_num_eq (true, ret);
+		assert_num_eq (CKO_PUBLIC_KEY, value);
+
+		ret = p11_rpc_message_read_ulong (&msg, &rv);
+		assert_num_eq (true, ret);
+		assert_num_eq (CKR_OK, rv);
+
+		p11_rpc_message_clear (&msg);
+		p11_buffer_uninit (&request);
+		p11_buffer_uninit (&response);
+	}
+
+	teardown_mock_module (rpc_module);
+}
+
 #ifdef OS_UNIX
 
 static void
@@ -1019,6 +1096,7 @@ main (int argc,
 	p11_testx (test_simultaneous_functions, &mock_module_v3_no_slots, "/rpc3/simultaneous-functions");
 	p11_testx (test_mechanism_unsupported, &mock_module_v3, "/rpc3/mechanism-unsupported");
 	p11_testx (test_recursion_limit, &mock_module_v3, "/rpc3/recursion-limit");
+	p11_testx (test_get_attribute_ulong_peer_size, &mock_module_v3, "/rpc3/get-attribute-ulong-peer-size");
 	p11_testx (test_async_function_name, &mock_module_v3, "/rpc3/async-function-name");
 
 #ifdef OS_UNIX

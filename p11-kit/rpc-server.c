@@ -301,6 +301,9 @@ proto_read_attribute_buffer_array (p11_rpc_message *msg,
 			attrs[i].pValue = (n_array == 0) ? NULL : array;
 			attrs[i].ulValueLen = n_array * sizeof (CK_ATTRIBUTE);
 		} else {
+			/* A peer with another sizeof (CK_ULONG) asks for
+			 * that many bytes of a ulong value */
+			length = p11_rpc_attribute_peer_length (type, length);
 			attrs[i].pValue = p11_rpc_message_alloc_extra (msg, length);
 			if (!attrs[i].pValue)
 				return CKR_DEVICE_MEMORY;
