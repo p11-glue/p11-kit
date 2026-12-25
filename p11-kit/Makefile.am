@@ -14,6 +14,7 @@ COMMON_SRCS = \
 	p11-kit/iter.c \
 	p11-kit/log.c p11-kit/log.h \
 	p11-kit/filter.c p11-kit/filter.h \
+	p11-kit/prompt.c p11-kit/prompt.h \
 	p11-kit/modules.c p11-kit/modules.h \
 	p11-kit/pkcs11.h \
 	p11-kit/pin.c \
@@ -433,6 +434,7 @@ sh_tests += \
 	p11-kit/test-lists.sh \
 	p11-kit/test-version.sh \
 	p11-kit/test-server.sh \
+	p11-kit/test-server-pin.sh \
 	p11-kit/test-list-mechanisms.sh \
 	p11-kit/test-list-tokens.sh \
 	p11-kit/test-generate-keypair.sh \
@@ -559,7 +561,8 @@ check_LTLIBRARIES += \
 	mock-eleven.la \
 	mock-twelve.la \
 	mock-thirteen.la \
-	mock-fourteen.la
+	mock-fourteen.la \
+	mock-fifteen.la
 
 mock_one_la_SOURCES = p11-kit/mock-module-ep.c
 mock_one_la_LIBADD = libp11-test.la libp11-common.la
@@ -644,6 +647,10 @@ else
 mock_fourteen_la_LIBADD = $(mock_one_la_LIBADD)
 endif
 
+mock_fifteen_la_SOURCES = p11-kit/mock-module-ep13.c
+mock_fifteen_la_LDFLAGS = $(mock_one_la_LDFLAGS)
+mock_fifteen_la_LIBADD = $(mock_one_la_LIBADD)
+
 if WITH_ASN1
 post_install_tests += p11-kit/test-softhsm2.sh
 endif
@@ -659,6 +666,7 @@ EXTRA_DIST += \
 	p11-kit/test-messages.sh \
 	p11-kit/test-version.sh \
 	p11-kit/test-server.sh \
+	p11-kit/test-server-pin.sh \
 	p11-kit/test-list-tokens.sh \
 	p11-kit/test-export-public.sh \
 	p11-kit/test-import-public.sh \

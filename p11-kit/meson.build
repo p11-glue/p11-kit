@@ -19,6 +19,7 @@ libp11_kit_internal_sources = [
   'conf.c',
   'log.c',
   'filter.c',
+  'prompt.c',
   'rpc-transport.c',
   'rpc-message.c',
   'rpc-attribute.c',
@@ -424,6 +425,10 @@ if get_option('test')
          find_program('test-server.sh'),
          env: p11_kit_tests_env)
 
+    test('test-server-pin.sh',
+         find_program('test-server-pin.sh'),
+         env: p11_kit_tests_env)
+
     test('test-list-mechanisms.sh',
          find_program('test-list-mechanisms.sh'),
          env: p11_kit_tests_env)
@@ -488,7 +493,8 @@ if get_option('test')
                    'mock-eleven': ['mock-module-ep9.c'],
                    'mock-twelve': ['mock-module-ep10.c'],
                    'mock-thirteen': ['mock-module-ep11.c'],
-                   'mock-fourteen': ['mock-module-ep12.c']
+                   'mock-fourteen': ['mock-module-ep12.c'],
+                   'mock-fifteen': ['mock-module-ep13.c']
                  }
 
   if host_system != 'windows'

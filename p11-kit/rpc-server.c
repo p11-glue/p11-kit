@@ -45,6 +45,7 @@
 #include "library.h"
 #include "private.h"
 #include "message.h"
+#include "prompt.h"
 #include "proxy.h"
 #include "remote.h"
 #include "rpc.h"
@@ -3004,6 +3005,51 @@ module_unwrap (CK_FUNCTION_LIST *module)
 		p11_virtual_unwrap (module);
 }
 
+static CK_FUNCTION_LIST *
+wrap_module_with_prompt (CK_FUNCTION_LIST *module, const char *pin_source)
+{
+	p11_virtual *base, *prompt;
+
+	base = calloc (1, sizeof (p11_virtual));
+	if (base == NULL) {
+		return NULL;
+	}
+
+	p11_virtual_init (base, &p11_virtual_base, module, NULL);
+	prompt = p11_prompt_subclass (base, pin_source, free);
+	if (prompt == NULL) {
+		free (base);
+		return NULL;
+	}
+
+	return p11_virtual_wrap (prompt, (p11_destroyer)p11_prompt_release);
+}
+
+static CK_FUNCTION_LIST *
+wrap_module_with_filter (CK_FUNCTION_LIST *module,
+			 P11KitUri *uri,
+			 CK_TOKEN_INFO *token)
+{
+	p11_virtual *base, *filter;
+
+	base = calloc (1, sizeof (p11_virtual));
+	if (base == NULL) {
+		return NULL;
+	}
+
+	p11_virtual_init (base, &p11_virtual_base, module, NULL);
+	filter = p11_filter_subclass (base, free);
+	if (filter == NULL) {
+		free (base);
+		return NULL;
+	}
+
+	token_set_write_protected (token, uri);
+	p11_filter_allow_token (filter, token);
+
+	return p11_virtual_wrap (filter, (p11_destroyer)p11_filter_release);
+}
+
 /**
  * p11_kit_remote_serve_tokens:
  * @tokens: a list of token URIs
@@ -3024,18 +3070,15 @@ p11_kit_remote_serve_tokens (const char **tokens,
 			     int in_fd,
 			     int out_fd)
 {
-	p11_virtual *lower = NULL;
-	p11_virtual *filter = NULL;
 	CK_FUNCTION_LIST *proxy = NULL;
 	CK_FUNCTION_LIST **modules = NULL;
 	CK_FUNCTION_LIST *provider_modules[2] = { NULL, NULL };
 	CK_FUNCTION_LIST *module;
 	p11_dict *filters = NULL;
-	p11_dictiter filters_iter;
 	p11_array *filtered = NULL;
+	p11_dict *prompts = NULL;
 	P11KitIter *iter;
 	P11KitUri **uris = NULL;
-	void *value;
 	int ret = 1;
 	int error = 0;
 	size_t i;
@@ -3080,8 +3123,15 @@ p11_kit_remote_serve_tokens (const char **tokens,
 	}
 
 	filters = p11_dict_new (p11_dict_direct_hash, p11_dict_direct_equal,
-				NULL, p11_filter_release);
+				NULL, NULL);
 	if (filters == NULL) {
+		error = ENOMEM;
+		goto out;
+	}
+
+	prompts = p11_dict_new (p11_dict_direct_hash, p11_dict_direct_equal,
+				NULL, NULL);
+	if (prompts == NULL) {
 		error = ENOMEM;
 		goto out;
 	}
@@ -3094,9 +3144,13 @@ p11_kit_remote_serve_tokens (const char **tokens,
 		goto out;
 	}
 
+	filtered = p11_array_new ((p11_destroyer)module_unwrap);
+
 	p11_kit_iter_begin (iter, modules);
 	while (p11_kit_iter_next (iter) == CKR_OK) {
 		CK_TOKEN_INFO *token;
+		const char *pin_source;
+		CK_FUNCTION_LIST *module_with_prompt, *module_with_filter;
 
 		assert (p11_kit_iter_get_kind (iter) == P11_KIT_ITER_KIND_TOKEN);
 
@@ -3112,52 +3166,51 @@ p11_kit_remote_serve_tokens (const char **tokens,
 		module = p11_kit_iter_get_module (iter);
 		assert (module != NULL);
 
+		/* Do we need to amend this module with prompt? */
+		pin_source = p11_kit_uri_get_pin_source (uris[i]);
+
+		if (pin_source != NULL) {
+			module_with_prompt = p11_dict_get (prompts, module);
+			if (module_with_prompt == NULL) {
+				module_with_prompt = wrap_module_with_prompt (module, pin_source);
+				if (module_with_prompt == NULL) {
+					error = ENOMEM;
+					goto out;
+				}
+
+				if (!p11_dict_set (prompts, module, module_with_prompt)) {
+					error = EINVAL;
+					p11_message_err (error, "couldn't register prompt");
+					goto out;
+				}
+
+				module = module_with_prompt;
+			}
+		}
+
 		/* Create a virtual module that provides only the
 		 * specified tokens */
-		filter = p11_dict_get (filters, module);
-		if (filter == NULL) {
-			lower = calloc (1, sizeof (p11_virtual));
-			if (lower == NULL) {
+		module_with_filter = p11_dict_get (filters, module);
+		if (module_with_filter == NULL) {
+			module_with_filter = wrap_module_with_filter (module, uris[i], token);
+			if (module_with_filter == NULL) {
 				error = ENOMEM;
 				goto out;
 			}
-			p11_virtual_init (lower, &p11_virtual_base, module, NULL);
-			filter = p11_filter_subclass (lower, free);
-			if (filter == NULL) {
-				error = EINVAL;
-				p11_message_err (error, "couldn't subclass filter");
-				goto out;
-			}
-			if (!p11_dict_set (filters, module, filter)) {
+
+			if (!p11_dict_set (filters, module, module_with_filter)) {
 				error = EINVAL;
 				p11_message_err (error, "couldn't register filter");
 				goto out;
 			}
-		}
 
-		for (i = 0; i < n_tokens; i++) {
-			if (p11_kit_uri_match_token_info (uris[i], token)) {
-				token_set_write_protected (token, uris[i]);
-				p11_filter_allow_token (filter, token);
+			if (!p11_array_push (filtered, module_with_filter)) {
+				error = ENOMEM;
+				goto out;
 			}
 		}
 	}
 	p11_kit_iter_free (iter);
-
-	filtered = p11_array_new ((p11_destroyer)module_unwrap);
-	p11_dict_iterate (filters, &filters_iter);
-	while (p11_dict_next (&filters_iter, NULL, &value)) {
-		module = p11_virtual_wrap ((p11_virtual *)value, NULL);
-		if (module == NULL) {
-			error = EINVAL;
-			p11_message_err (error, "couldn't wrap filter module");
-			goto out;
-		}
-		if (!p11_array_push (filtered, module)) {
-			error = ENOMEM;
-			goto out;
-		}
-	}
 
 	/* NULL terminate the array */
 	if (!p11_array_push (filtered, NULL)) {
@@ -3182,6 +3235,8 @@ p11_kit_remote_serve_tokens (const char **tokens,
 		p11_array_free (filtered);
 	if (filters != NULL)
 		p11_dict_free (filters);
+	if (prompts != NULL)
+		p11_dict_free (prompts);
 	if (modules != provider_modules)
 		p11_kit_modules_release (modules);
 	if (error != 0)

@@ -1378,6 +1378,40 @@ mock_C_Login (CK_SESSION_HANDLE session,
 }
 
 CK_RV
+mock_C_Login__protected_authentication_path (CK_SESSION_HANDLE session,
+					     CK_USER_TYPE user_type,
+					     CK_UTF8CHAR_PTR pin,
+					     CK_ULONG pin_len)
+{
+	Session *sess;
+
+	return_val_if_fail (user_type == CKU_SO ||
+	                    user_type == CKU_USER ||
+	                    user_type == CKU_CONTEXT_SPECIFIC,
+	                    CKR_USER_TYPE_INVALID);
+
+	sess = p11_dict_get (the_sessions, handle_to_pointer (session));
+	if (sess == NULL)
+		return CKR_SESSION_HANDLE_INVALID;
+
+	if (logged_in && user_type != CKU_CONTEXT_SPECIFIC)
+		return CKR_USER_ALREADY_LOGGED_IN;
+
+	if (pin != NULL || pin_len > 0)
+		return CKR_PIN_INCORRECT;
+
+	if (user_type == CKU_CONTEXT_SPECIFIC) {
+		return_val_if_fail (sess->want_context_login, CKR_OPERATION_NOT_INITIALIZED);
+		sess->want_context_login = false;
+	} else {
+		logged_in = true;
+		the_user_type = user_type;
+	}
+
+	return CKR_OK;
+}
+
+CK_RV
 mock_C_Login__invalid_handle (CK_SESSION_HANDLE session,
                               CK_USER_TYPE user_type,
                               CK_UTF8CHAR_PTR pin,

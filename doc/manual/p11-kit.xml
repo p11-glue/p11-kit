@@ -502,6 +502,8 @@ $ p11-kit server --provider /path/to/pkcs11-module.so pkcs11:token1 pkcs11:token
 
 	<para>This launches a server that exposes the given PKCS#11 tokens on a local socket. The tokens must belong to the same module. To access the socket, use <literal>p11-kit-client.so</literal> module. The server address and PID are printed as a shell-script snippet which sets the appropriate environment variable: <literal>P11_KIT_SERVER_ADDRESS</literal> and <literal>P11_KIT_SERVER_PID</literal>.</para>
 
+	<para>Sending a PIN over a forwarded socket may often be undesirable for security reasons. This can be avoided by preparing a PIN file on the server side and including a <literal>pin-source=pin-file.txt</literal> query attribute in PKCS#11 URI of a token. When login to the token is required, the PIN file is consulted instead of prompting the user on the client side.</para>
+
 </refsect1>
 
 <refsect1 id="p11-kit-extract-trust">
