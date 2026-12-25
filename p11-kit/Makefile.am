@@ -14,6 +14,7 @@ COMMON_SRCS = \
 	p11-kit/iter.c \
 	p11-kit/log.c p11-kit/log.h \
 	p11-kit/filter.c p11-kit/filter.h \
+	p11-kit/prompt.c p11-kit/prompt.h \
 	p11-kit/modules.c p11-kit/modules.h \
 	p11-kit/pkcs11.h \
 	p11-kit/pin.c \

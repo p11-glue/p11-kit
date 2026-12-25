@@ -39,6 +39,7 @@
 #include "iter.h"
 #include "message.h"
 #include "p11-kit.h"
+#include "pin.h"
 #include "remote.h"
 #include "options.h"
 
@@ -128,6 +129,13 @@ main (int argc,
 			module = p11_kit_module_load (provider, 0);
 			if (module == NULL)
 				return 1;
+		}
+
+		if (p11_kit_pin_register_callback (P11_KIT_PIN_FALLBACK,
+						   p11_kit_pin_file_callback,
+						   NULL, NULL) < 0) {
+			p11_message (_("failed to register pin callback"));
+			return 1;
 		}
 
 		ret = p11_kit_remote_serve_tokens ((const char **)argv, argc,

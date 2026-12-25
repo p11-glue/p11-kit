@@ -19,6 +19,7 @@ libp11_kit_internal_sources = [
   'conf.c',
   'log.c',
   'filter.c',
+  'prompt.c',
   'rpc-transport.c',
   'rpc-message.c',
   'rpc-attribute.c',
