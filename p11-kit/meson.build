@@ -425,6 +425,10 @@ if get_option('test')
          find_program('test-server.sh'),
          env: p11_kit_tests_env)
 
+    test('test-server-pin.sh',
+         find_program('test-server-pin.sh'),
+         env: p11_kit_tests_env)
+
     test('test-list-mechanisms.sh',
          find_program('test-list-mechanisms.sh'),
          env: p11_kit_tests_env)

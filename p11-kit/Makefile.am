@@ -434,6 +434,7 @@ sh_tests += \
 	p11-kit/test-lists.sh \
 	p11-kit/test-version.sh \
 	p11-kit/test-server.sh \
+	p11-kit/test-server-pin.sh \
 	p11-kit/test-list-mechanisms.sh \
 	p11-kit/test-list-tokens.sh \
 	p11-kit/test-generate-keypair.sh \
@@ -665,6 +666,7 @@ EXTRA_DIST += \
 	p11-kit/test-messages.sh \
 	p11-kit/test-version.sh \
 	p11-kit/test-server.sh \
+	p11-kit/test-server-pin.sh \
 	p11-kit/test-list-tokens.sh \
 	p11-kit/test-export-public.sh \
 	p11-kit/test-import-public.sh \
