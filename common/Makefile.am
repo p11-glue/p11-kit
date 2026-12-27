@@ -86,6 +86,7 @@ c_tests += \
 	test-message \
 	test-argv \
 	test-runtime \
+	test-print \
 	$(NULL)
 
 test_argv_SOURCES = common/test-argv.c
@@ -132,6 +133,9 @@ test_url_LDADD = $(common_LIBS)
 
 test_runtime_SOURCES = common/test-runtime.c
 test_runtime_LDADD = $(common_LIBS)
+
+test_print_SOURCES = common/test-print.c
+test_print_LDADD = libp11-tool.la $(common_LIBS)
 
 check_PROGRAMS += \
 	common/frob-getauxval \

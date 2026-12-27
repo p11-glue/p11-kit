@@ -161,7 +161,8 @@ if get_option('test')
     'test-lexer',
     'test-message',
     'test-argv',
-    'test-runtime'
+    'test-runtime',
+    'test-print'
   ]
 
   foreach name : common_tests
@@ -169,7 +170,7 @@ if get_option('test')
                    c_args: tests_c_args,
                    include_directories: configinc,
                    dependencies: dlopen_deps,
-                   link_with: [libp11_test, libp11_common])
+                   link_with: [libp11_test, libp11_tool, libp11_common])
     test(name, t)
   endforeach
 
