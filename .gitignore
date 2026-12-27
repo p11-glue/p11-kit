@@ -133,5 +133,6 @@ frob-*
 /trust/trust
 /trust/trust-extract-compat
 /trust/test-init.sh
+/trust/upki-glue/upki-glue.h
 
 /p11-kit-?.?

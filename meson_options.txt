@@ -38,6 +38,10 @@ option('trust_paths', type : 'string',
        value : '',
        description : 'Input paths for trust module')
 
+option('upki', type : 'feature',
+       value : 'auto',
+       description : 'Use upki for revocation checking in the trust module (requires cargo and cbindgen)')
+
 option('strict', type : 'boolean',
        value : false,
        description : 'Strict code compilation')
