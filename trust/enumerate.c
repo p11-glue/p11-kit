@@ -488,16 +488,24 @@ blocklist_load (p11_enumerate *ex)
 		serial = p11_attrs_find_valid (attrs, CKA_SERIAL_NUMBER);
 		if (issuer != NULL && serial != NULL) {
 			key = p11_attrs_build (NULL, issuer, serial, NULL);
-			if (!key || !p11_dict_set (ex->blocklist_issuer_serial, key, "x"))
+			if (!key || !p11_dict_set (ex->blocklist_issuer_serial, key, "x")) {
+				p11_attrs_free (key);
+				p11_attrs_free (attrs);
+				p11_kit_iter_free (iter);
 				return_val_if_reached (false);
+			}
 		}
 
 		/* A distrusted item with a public key */
 		public_key = p11_attrs_find_valid (attrs, CKA_PUBLIC_KEY_INFO);
 		if (public_key != NULL) {
 			key = p11_attrs_build (NULL, public_key, NULL);
-			if (!public_key || !p11_dict_set (ex->blocklist_public_key, key, "x"))
+			if (!public_key || !p11_dict_set (ex->blocklist_public_key, key, "x")) {
+				p11_attrs_free (key);
+				p11_attrs_free (attrs);
+				p11_kit_iter_free (iter);
 				return_val_if_reached (false);
+			}
 		}
 	}
 
