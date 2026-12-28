@@ -593,13 +593,19 @@ cleanup_directory (const char *directory,
 		if (p11_dict_get (cache, dp->d_name))
 			continue;
 
-		if (asprintf (&path, "%s/%s", directory, dp->d_name) < 0)
+		if (asprintf (&path, "%s/%s", directory, dp->d_name) < 0) {
+			p11_dict_free (remove);
+			closedir (dir);
 			return_val_if_reached (false);
-
+		}
 
 		if (stat (path, &st) >= 0 && !S_ISDIR (st.st_mode)) {
-			if (!p11_dict_set (remove, path, path))
+			if (!p11_dict_set (remove, path, path)) {
+				free (path);
+				p11_dict_free (remove);
+				closedir (dir);
 				return_val_if_reached (false);
+			}
 		} else {
 			free (path);
 		}

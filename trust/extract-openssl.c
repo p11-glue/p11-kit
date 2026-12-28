@@ -129,9 +129,10 @@ load_usage_ext (p11_enumerate *ex,
 	return_val_if_fail (value != NULL, false);
 
 	*oids = p11_x509_parse_extended_key_usage (ex->asn1_defs, value, length);
-	return_val_if_fail (*oids != NULL, false);
 
 	free (value);
+	return_val_if_fail (*oids != NULL, false);
+
 	return true;
 }
 
@@ -246,8 +247,8 @@ write_keyid (p11_enumerate *ex,
 	}
 
 	ret = asn1_write_value (asn, "keyid", value, length);
-	return_val_if_fail (ret == ASN1_SUCCESS, false);
 	free (value);
+	return_val_if_fail (ret == ASN1_SUCCESS, false);
 
 	return true;
 }
@@ -440,8 +441,10 @@ p11_openssl_canon_string_der (p11_buffer *der)
 	asn1_length_der (length, NULL, &len_len);
 	output_len = 1 + len_len + length;
 
-	if (!p11_buffer_reset (der, output_len))
+	if (!p11_buffer_reset (der, output_len)) {
+		free (string);
 		return_val_if_reached (false);
+	}
 
 	output = der->data;
 	der->len = output_len;

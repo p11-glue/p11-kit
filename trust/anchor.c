@@ -129,11 +129,14 @@ uris_or_files_to_iters (int argc,
 			}
 
 			iter = p11_kit_iter_new (uri, behavior);
-			return_val_if_fail (iter != NULL, NULL);
 			p11_kit_uri_free (uri);
+			if (iter == NULL)
+				goto failed;
 
-			if (!p11_array_push (iters, iter))
-				return_val_if_reached (NULL);
+			if (!p11_array_push (iters, iter)) {
+				p11_kit_iter_free (iter);
+				goto failed;
+			}
 
 		} else {
 			if (parser == NULL)
@@ -158,11 +161,14 @@ uris_or_files_to_iters (int argc,
 			parsed = p11_parser_parsed (parser);
 			for (j = 0; j < parsed->num; j++) {
 				iter = p11_kit_iter_new (NULL, behavior);
-				return_val_if_fail (iter != NULL, NULL);
+				if (iter == NULL)
+					goto failed;
 
 				iter_match_anchor (iter, parsed->elem[j]);
-				if (!p11_array_push (iters, iter))
-					return_val_if_reached (NULL);
+				if (!p11_array_push (iters, iter)) {
+					p11_kit_iter_free (iter);
+					goto failed;
+				}
 			}
 		}
 	}
@@ -176,6 +182,12 @@ uris_or_files_to_iters (int argc,
 	}
 
 	return iters;
+
+failed:
+	if (parser)
+		p11_parser_free (parser);
+	p11_array_free (iters);
+	return_val_if_reached (NULL);
 }
 
 static p11_array *
@@ -192,7 +204,10 @@ files_to_attrs (int argc,
 	return_val_if_fail (array != NULL, NULL);
 
 	parser = create_arg_file_parser ();
-	return_val_if_fail (parser != NULL, NULL);
+	if (parser == NULL) {
+		p11_array_free (array);
+		return_val_if_reached (NULL);
+	}
 
 	for (i = 0; i < argc; i++) {
 		ret = p11_parse_file (parser, argv[i], NULL, P11_PARSE_FLAG_ANCHOR);
@@ -213,8 +228,11 @@ files_to_attrs (int argc,
 
 		parsed = p11_parser_parsed (parser);
 		for (j = 0; j < parsed->num; j++) {
-			if (!p11_array_push (array, parsed->elem[j]))
+			if (!p11_array_push (array, parsed->elem[j])) {
+				p11_parser_free (parser);
+				p11_array_free (array);
 				return_val_if_reached (NULL);
+			}
 			parsed->elem[j] = NULL;
 		}
 	}

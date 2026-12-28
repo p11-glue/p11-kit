@@ -542,6 +542,7 @@ calc_date (asn1_node node,
 	return_val_if_fail (ret == ASN1_SUCCESS, false);
 
 	sub = strconcat (field, ".", buf, NULL);
+	return_val_if_fail (sub != NULL, false);
 
 	/*
 	 * So here we take a shortcut and just copy the date from the
@@ -554,8 +555,8 @@ calc_date (asn1_node node,
 	if (strcmp (buf, "generalTime") == 0) {
 		len = sizeof (buf) - 1;
 		ret = asn1_read_value (node, sub, buf, &len);
-		return_val_if_fail (ret == ASN1_SUCCESS, false);
-		return_val_if_fail (len >= 8, false);
+		if (ret != ASN1_SUCCESS || len < 8)
+			goto failed;
 
 		/* Same as first 8 characters of date */
 		memcpy (date, buf, 8);
@@ -563,24 +564,30 @@ calc_date (asn1_node node,
 	} else if (strcmp (buf, "utcTime") == 0) {
 		len = sizeof (buf) - 1;
 		ret = asn1_read_value (node, sub, buf, &len);
-		return_val_if_fail (ret == ASN1_SUCCESS, false);
-		return_val_if_fail (len >= 6, false);
+		if (ret != ASN1_SUCCESS || len < 6)
+			goto failed;
 
 		year = atoin (buf, 2);
-		return_val_if_fail (year >= 0, false);
+		if (year < 0)
+			goto failed;
 
 		century = century_for_two_digit_year (year);
-		return_val_if_fail (century >= 0 && century <= 9900, false);
+		if (century < 0 || century > 9900)
+			goto failed;
 
 		snprintf ((char *)date->year, 3, "%02d", century / 100);
 		memcpy (((char *)date) + 2, buf, 6);
 
 	} else {
-		return_val_if_reached (false);
+		goto failed;
 	}
 
 	free (sub);
 	return true;
+
+failed:
+	free (sub);
+	return_val_if_reached (false);
 }
 
 static bool
@@ -805,11 +812,12 @@ certificate_value_attrs (p11_builder *builder,
 	                         &check_value, &start_date, &end_date, &id,
 	                         &subject, &issuer, &serial_number, &label, public_key,
 				 NULL);
-	return_val_if_fail (attrs != NULL, NULL);
 
 	free (ext);
 	free (keyid);
 	free (labelv);
+	return_val_if_fail (attrs != NULL, NULL);
+
 	return attrs;
 }
 
@@ -930,7 +938,10 @@ extension_populate (p11_builder *builder,
 
 	if (!p11_attrs_find_valid (attrs, CKA_ID)) {
 		der = p11_attrs_find_value (extension, CKA_PUBLIC_KEY_INFO, &len);
-		return_val_if_fail (der != NULL, NULL);
+		if (der == NULL) {
+			p11_attrs_free (attrs);
+			return_val_if_reached (NULL);
+		}
 
 		p11_digest_sha1 (checksum, der, len, NULL);
 		id.pValue = checksum;
@@ -941,10 +952,16 @@ extension_populate (p11_builder *builder,
 	/* Pull the object id out of the extension if not present */
 	if (!p11_attrs_find_valid (attrs, CKA_OBJECT_ID)) {
 		der = p11_attrs_find_value (extension, CKA_VALUE, &len);
-		return_val_if_fail (der != NULL, NULL);
+		if (der == NULL) {
+			p11_attrs_free (attrs);
+			return_val_if_reached (NULL);
+		}
 
 		asn = decode_or_get_asn1 (builder, "PKIX1.Extension", der, len);
-		return_val_if_fail (asn != NULL, NULL);
+		if (asn == NULL) {
+			p11_attrs_free (attrs);
+			return_val_if_reached (NULL);
+		}
 
 		if (calc_element (asn, der, len, "extnID", &object_id))
 			object_id.type = CKA_OBJECT_ID;
@@ -1521,12 +1538,14 @@ replace_nss_trust_object (p11_builder *builder,
 			label = &invalid;
 
 		attrs = p11_attrs_dup (match);
-		return_if_fail (attrs != NULL);
+		if (attrs == NULL)
+			goto failed;
 
 		attrs = p11_attrs_build (attrs, &klass, &modifiable, id, label,
 		                         subject, issuer, serial_number,
 		                         &md5_hash, &sha1_hash, &step_up_approved, NULL);
-		return_if_fail (attrs != NULL);
+		if (attrs == NULL)
+			goto failed;
 
 		/* Calculate the default allow trust */
 		if (distrust)
@@ -1539,20 +1558,28 @@ replace_nss_trust_object (p11_builder *builder,
 			allow = CKT_NSS_TRUST_UNKNOWN;
 
 		attrs = build_trust_object_ku (builder, index, cert, attrs, allow);
-		return_if_fail (attrs != NULL);
+		if (attrs == NULL)
+			goto failed;
 
 		attrs = build_trust_object_eku (attrs, allow, purposes, rejects);
-		return_if_fail (attrs != NULL);
+		if (attrs == NULL)
+			goto failed;
 	}
 
 	/* Replace related generated object with this new one */
 	array = p11_array_new (NULL);
 	p11_array_push (array, attrs);
 	rv = p11_index_replace_all (index, match, CKA_INVALID, array);
-	return_if_fail (rv == CKR_OK);
 	p11_array_free (array);
+	if (rv != CKR_OK)
+		goto failed;
 
 	p11_attrs_free (match);
+	return;
+
+failed:
+	p11_attrs_free (match);
+	return_if_reached ();
 }
 
 static void
@@ -1622,8 +1649,10 @@ build_assertions (p11_array *array,
 		                         issuer, serial, &certificate_value, &autogen, NULL);
 		return_if_fail (attrs != NULL);
 
-		if (!p11_array_push (array, attrs))
+		if (!p11_array_push (array, attrs)) {
+			p11_attrs_free (attrs);
 			return_if_reached ();
+		}
 	}
 }
 
@@ -1733,14 +1762,17 @@ replace_trust_assertions (p11_builder *builder,
 
 	if (positives) {
 		rv = p11_index_replace_all (index, match_positive, CKA_X_PURPOSE, positives);
-		return_if_fail (rv == CKR_OK);
 		p11_array_free (positives);
+		if (rv != CKR_OK) {
+			p11_array_free (negatives);
+			return_if_reached ();
+		}
 	}
 
 	if (negatives) {
 		rv = p11_index_replace_all (index, match_negative, CKA_X_PURPOSE, negatives);
-		return_if_fail (rv == CKR_OK);
 		p11_array_free (negatives);
+		return_if_fail (rv == CKR_OK);
 	}
 }
 
@@ -1807,13 +1839,19 @@ replace_trust_and_assertions (p11_builder *builder,
 	/* null-terminate these arrays and use as strv's */
 	purposev = rejectv = NULL;
 	if (rejects) {
-		if (!p11_array_push (rejects, NULL))
+		if (!p11_array_push (rejects, NULL)) {
+			p11_array_free (purposes);
+			p11_array_free (rejects);
 			return_if_reached ();
+		}
 		rejectv = (const char **)rejects->elem;
 	}
 	if (purposes) {
-		if (!p11_array_push (purposes, NULL))
+		if (!p11_array_push (purposes, NULL)) {
+			p11_array_free (purposes);
+			p11_array_free (rejects);
 			return_if_reached ();
+		}
 		purposev = (const char **)purposes->elem;
 	}
 
