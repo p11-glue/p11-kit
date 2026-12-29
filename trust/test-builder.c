@@ -1826,6 +1826,54 @@ test_changed_trusted_certificate (void)
 }
 
 static void
+test_changed_trusted_malformed_eku (void)
+{
+	static CK_ATTRIBUTE cacert3_trusted_certificate[] = {
+		{ CKA_CLASS, &certificate, sizeof (certificate) },
+		{ CKA_CERTIFICATE_TYPE, &x509, sizeof (x509) },
+		{ CKA_CERTIFICATE_CATEGORY, &certificate_authority, sizeof (certificate_authority) },
+		{ CKA_VALUE, (void *)test_cacert3_ca_der, sizeof (test_cacert3_ca_der) },
+		{ CKA_TRUSTED, &truev, sizeof (truev) },
+		{ CKA_ID, "cacert3", 7 },
+		{ CKA_LABEL, "Custom Label", 12 },
+		{ CKA_INVALID },
+	};
+
+	/* EKU extension whose value is not a valid ExtKeyUsageSyntax */
+	static unsigned char eku_malformed[] = {
+		0x30, 0x0c, 0x06, 0x03, 0x55, 0x1d, 0x25, 0x01, 0x01, 0xff, 0x04, 0x02, 0xff, 0xff,
+	};
+
+	CK_ATTRIBUTE eku_extension_malformed[] = {
+		{ CKA_CLASS, &certificate_extension, sizeof (certificate_extension), },
+		{ CKA_OBJECT_ID, (void *)P11_OID_EXTENDED_KEY_USAGE, sizeof (P11_OID_EXTENDED_KEY_USAGE) },
+		{ CKA_PUBLIC_KEY_INFO, (void *)test_cacert3_ca_public_key, sizeof (test_cacert3_ca_public_key) },
+		{ CKA_LABEL, "Custom Label", 12 },
+		{ CKA_VALUE, eku_malformed, sizeof (eku_malformed) },
+		{ CKA_ID, "cacert3", 7 },
+		{ CKA_INVALID },
+	};
+
+	static CK_ATTRIBUTE server_anchor_assertion[] = {
+		{ CKA_CLASS, &trust_assertion, sizeof (trust_assertion) },
+		{ CKA_X_PURPOSE, (void *)P11_OID_SERVER_AUTH_STR, sizeof (P11_OID_SERVER_AUTH_STR) - 1 },
+		{ CKA_INVALID },
+	};
+
+	CK_RV rv;
+
+	/* A malformed EKU must fail closed: no anchored assertion. */
+	p11_index_load (test.index);
+	rv = p11_index_take (test.index, p11_attrs_dup (cacert3_trusted_certificate), NULL);
+	assert_num_eq (CKR_OK, rv);
+	rv = p11_index_take (test.index, p11_attrs_dup (eku_extension_malformed), NULL);
+	assert_num_eq (CKR_OK, rv);
+	p11_index_finish (test.index);
+
+	assert (p11_index_find (test.index, server_anchor_assertion, 2) == 0);
+}
+
+static void
 test_changed_distrust_value (void)
 {
 	CK_ATTRIBUTE distrust_cert[] = {
@@ -2352,6 +2400,7 @@ main (int argc,
 	p11_test (test_modify_not_modifiable, "/builder/modify_not_modifiable");
 
 	p11_test (test_changed_trusted_certificate, "/builder/changed_trusted_certificate");
+	p11_test (test_changed_trusted_malformed_eku, "/builder/changed_trusted_malformed_eku");
 	p11_test (test_changed_distrust_value, "/builder/changed_distrust_value");
 	p11_test (test_changed_distrust_serial, "/builder/changed_distrust_serial");
 	p11_test (test_changed_without_id, "/builder/changed_without_id");
