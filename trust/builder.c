@@ -1790,16 +1790,27 @@ replace_trust_and_assertions (p11_builder *builder,
 		ext = lookup_extension (builder, index, cert, NULL, P11_OID_EXTENDED_KEY_USAGE, &ext_len);
 		if (ext != NULL) {
 			purposes = p11_x509_parse_extended_key_usage (builder->asn1_defs, ext, ext_len);
-			if (purposes == NULL)
+			if (purposes == NULL) {
 				p11_message (_("invalid extended key usage certificate extension"));
+				/* Fail closed: an unparsable restriction must not
+				 * be treated like an absent one (all purposes). */
+				purposes = p11_array_new (free);
+			}
 			free (ext);
 		}
 
 		ext = lookup_extension (builder, index, cert, NULL, P11_OID_OPENSSL_REJECT, &ext_len);
 		if (ext != NULL) {
 			rejects = p11_x509_parse_extended_key_usage (builder->asn1_defs, ext, ext_len);
-			if (rejects == NULL)
+			if (rejects == NULL) {
 				p11_message (_("invalid reject key usage certificate extension"));
+				/* Fail closed, as above: unknown rejects mean
+				 * no purpose can be trusted. */
+				if (purposes == NULL)
+					purposes = p11_array_new (free);
+				else
+					p11_array_clear (purposes);
+			}
 			free (ext);
 		}
 	}
