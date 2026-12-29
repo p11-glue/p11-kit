@@ -3,6 +3,10 @@ libtrust_data_sources = [
   'x509.c'
 ]
 
+if with_upki
+  libtrust_data_sources += ['ct.c']
+endif
+
 libtrust_data = static_library('libtrust-data',
                                libtrust_data_sources,
                                include_directories: [configinc, commoninc],

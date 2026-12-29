@@ -138,6 +138,15 @@ typedef CK_ULONG                        CK_TRUST;
 
 #define CKO_X_CERTIFICATE_EXTENSION                  (CKO_X_VENDOR + 200)
 
+/* -------------------------------------------------------------------
+ * REVOCATION
+ *
+ * For checking revocation status using UPKI
+ */
+
+#define CKA_X_ISSUER_PUBLIC_KEY_INFO                 (CKA_X_VENDOR + 300) /* DER encoded issuer's SubjectPublicKeyInfo */
+#define CKA_X_CT_TIMESTAMPS                          (CKA_X_VENDOR + 301) /* CT timestamps encoded as an array of fixed-length items: log_id (32 bytes) || timestamp (8 bytes, big-endian, milliseconds since epoch) */
+
 /* From the 2.40 draft */
 #ifndef CKA_PUBLIC_KEY_INFO
 #define CKA_PUBLIC_KEY_INFO                          0x00000129UL

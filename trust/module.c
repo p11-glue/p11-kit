@@ -58,6 +58,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef WITH_UPKI
+#include "ct.h"
+#include "upki-glue/upki-glue.h"
+#endif
+
 #ifdef ENABLE_NLS
 #include <libintl.h>
 #define _(x) dgettext(PACKAGE_NAME, x)
@@ -87,6 +92,20 @@ typedef struct _FindObjects {
 	CK_ULONG iterator;
 	CK_ATTRIBUTE *public_key;
 	p11_dict *extensions;
+#ifdef WITH_UPKI
+	/*
+	 * Non-NULL when this search is a revocation check, as detected in
+	 * sys_C_FindObjectsInit(): pointers into find->match for the
+	 * attributes that identify the end-entity certificate whose
+	 * revocation status is being checked, and whether the object
+	 * carrying the answer has been handed out by sys_C_FindObjects()
+	 * already.  See the CKA_X_* attributes in common/pkcs11x.h.
+	 */
+	CK_ATTRIBUTE *revocation_serial;
+	CK_ATTRIBUTE *revocation_issuer_spki;
+	CK_ATTRIBUTE *revocation_ct_timestamps;
+	bool revocation_done;
+#endif
 } FindObjects;
 
 static CK_FUNCTION_LIST sys_function_list;
@@ -1166,6 +1185,104 @@ sys_C_SetAttributeValue (CK_SESSION_HANDLE handle,
 	return rv;
 }
 
+#ifdef WITH_UPKI
+static CK_TRUST
+revocation_result_to_trust (upki_result result)
+{
+	switch (result) {
+	case UPKI_REVOCATION_REVOKED:
+		return CKT_NOT_TRUSTED;
+	case UPKI_REVOCATION_NOT_REVOKED:
+		return CKT_TRUSTED;
+	case UPKI_REVOCATION_NOT_COVERED:
+		return CKT_TRUST_UNKNOWN;
+	default:
+		return_val_if_reached (CKT_TRUST_UNKNOWN);
+	}
+}
+
+/*
+ * Run the revocation check for the search described by find, and add a
+ * CKO_TRUST object carrying the result in its CKA_TRUST_SERVER_AUTH
+ * attribute to the session objects.  The handle of the new object is
+ * returned in object, for the caller to pass back to the application,
+ * which can read the status from it with C_GetAttributeValue() as for
+ * any other object.
+ *
+ * Must be called with the module lock held.
+ */
+static CK_RV
+revocation_check_object (p11_session *session,
+                         FindObjects *find,
+                         CK_OBJECT_HANDLE *object)
+{
+	CK_OBJECT_CLASS klass = CKO_TRUST;
+	CK_BBOOL token = CK_FALSE;
+	CK_BBOOL modifiable = CK_FALSE;
+	CK_TRUST server_auth = CKT_NSS_TRUST_UNKNOWN;
+	CK_ATTRIBUTE class_attr = { CKA_CLASS, &klass, sizeof (klass) };
+	CK_ATTRIBUTE token_attr = { CKA_TOKEN, &token, sizeof (token) };
+	CK_ATTRIBUTE modifiable_attr = { CKA_MODIFIABLE, &modifiable, sizeof (modifiable) };
+	CK_ATTRIBUTE trust_attr = { CKA_TRUST_SERVER_AUTH, &server_auth, sizeof (server_auth) };
+	upki_ct_timestamp *timestamps = NULL;
+	upki_config *config = NULL;
+	CK_ATTRIBUTE *attrs;
+	size_t n_timestamps = 0;
+	upki_result result;
+	CK_RV rv;
+
+	result = upki_config_new (NULL, &config);
+	if (result != UPKI_OK) {
+		p11_debug ("upki: could not load the configuration: %d", (int)result);
+		return CKR_GENERAL_ERROR;
+	}
+
+	timestamps = p11_ct_decode_timestamps (find->revocation_ct_timestamps,
+					       &n_timestamps);
+	if (timestamps == NULL) {
+		rv = CKR_HOST_MEMORY;
+		goto error;
+	}
+
+	result = upki_check_revocation (config,
+					find->revocation_serial->pValue,
+					find->revocation_serial->ulValueLen,
+					find->revocation_issuer_spki->pValue,
+					find->revocation_issuer_spki->ulValueLen,
+					timestamps,
+					n_timestamps);
+
+	if (result >= UPKI_ERR_NULL_POINTER) {
+		p11_debug ("upki: revocation check failed: %d", (int)result);
+		rv = CKR_GENERAL_ERROR;
+		goto error;
+	}
+
+	server_auth = revocation_result_to_trust (result);
+
+	attrs = p11_attrs_build (NULL,
+	                         &class_attr, &token_attr, &modifiable_attr,
+				 &trust_attr,
+	                         find->revocation_serial,
+	                         find->revocation_issuer_spki,
+	                         find->revocation_ct_timestamps,
+	                         NULL);
+	if (attrs == NULL) {
+		rv = CKR_HOST_MEMORY;
+		goto error;
+	}
+
+	rv = p11_index_take (session->index, attrs, object);
+	if (rv != CKR_OK)
+		p11_message (_("could not create revocation status object"));
+
+ error:
+	free (timestamps);
+	upki_config_free (config);
+	return rv;
+}
+#endif /* WITH_UPKI */
+
 static CK_RV
 sys_C_FindObjectsInit (CK_SESSION_HANDLE handle,
                        CK_ATTRIBUTE_PTR template,
@@ -1229,12 +1346,27 @@ sys_C_FindObjectsInit (CK_SESSION_HANDLE handle,
 				find->snapshot = p11_index_snapshot (indices[0], indices[1], template, count);
 				warn_if_fail (find->snapshot != NULL);
 
-				if (p11_attrs_find_ulong (find->match, CKA_CLASS, &klass) &&
-				    klass == CKO_X_CERTIFICATE_EXTENSION) {
-					find->public_key = p11_attrs_find (find->match, CKA_PUBLIC_KEY_INFO);
-					find->extensions = p11_dict_new (p11_oid_hash,
-									 p11_oid_equal,
-									 free, NULL);
+				if (p11_attrs_find_ulong (find->match, CKA_CLASS, &klass)) {
+					switch (klass) {
+					case CKO_X_CERTIFICATE_EXTENSION:
+						find->public_key = p11_attrs_find (find->match, CKA_PUBLIC_KEY_INFO);
+						find->extensions = p11_dict_new (p11_oid_hash,
+										 p11_oid_equal,
+										 free, NULL);
+						break;
+#ifdef WITH_UPKI
+					case CKO_TRUST:
+						find->revocation_serial =
+							p11_attrs_find_valid (find->match, CKA_SERIAL_NUMBER);
+						find->revocation_issuer_spki =
+							p11_attrs_find_valid (find->match, CKA_X_ISSUER_PUBLIC_KEY_INFO);
+						find->revocation_ct_timestamps =
+							p11_attrs_find (find->match, CKA_X_CT_TIMESTAMPS);
+						break;
+#endif
+					default:
+						break;
+					}
 				}
 			}
 
@@ -1376,20 +1508,45 @@ sys_C_FindObjects (CK_SESSION_HANDLE handle,
 
 		if (rv == CKR_OK) {
 			matched = 0;
-			while (matched < max_count) {
-				object = find->snapshot[find->iterator];
-				if (!object)
-					break;
 
-				find->iterator++;
+#ifdef WITH_UPKI
+			if (find->revocation_serial) {
+				/*
+				 * A revocation check: no stored object
+				 * carries the CKA_X_* query attributes, so
+				 * rather than walking the snapshot, run the
+				 * check and hand out the object holding the
+				 * revocation status, once.  Further calls
+				 * report zero objects, like an exhausted
+				 * search.
+				 */
+				if (!find->revocation_done && max_count > 0) {
+					find->revocation_done = true;
+					rv = revocation_check_object (session, find, &object);
+					if (rv == CKR_OK) {
+						objects[matched] = object;
+						matched++;
+					}
+				}
 
-				attrs = lookup_object_inlock (session, object, &index);
-				if (attrs == NULL)
-					continue;
+			} else
+#endif
+			{
+				while (matched < max_count) {
+					object = find->snapshot[find->iterator];
+					if (!object)
+						break;
 
-				if (find_objects_match (attrs, find)) {
-					objects[matched] = object;
-					matched++;
+					find->iterator++;
+
+					attrs = lookup_object_inlock (session, object, &index);
+					if (attrs == NULL)
+						continue;
+
+					if (find_objects_match (attrs, find)) {
+						objects[matched] = object;
+						matched++;
+					}
 				}
 			}
 
