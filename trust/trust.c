@@ -36,6 +36,9 @@
 
 #include "anchor.h"
 #include "check-format.h"
+#ifdef WITH_UPKI
+#include "check-revocation.h"
+#endif
 #include "dump.h"
 #include "extract.h"
 #include "list.h"
@@ -64,6 +67,9 @@ static const p11_tool_command commands[] = {
 	{ "anchor", p11_trust_anchor, N_("Add, remove, change trust anchors") },
 	{ "dump", p11_trust_dump, N_("Dump trust objects in internal format") },
 	{ "check-format", p11_trust_check_format, N_("Check the format of .p11-kit files") },
+#ifdef WITH_UPKI
+	{ "check-revocation", p11_trust_check_revocation, N_("Check the revocation status of a certificate") },
+#endif
 	{ 0, }
 };
 

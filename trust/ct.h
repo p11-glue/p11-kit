@@ -34,6 +34,7 @@
 
 #include <stddef.h>
 #include "pkcs11.h"
+#include "dict.h"
 #include "upki-glue/upki-glue.h"
 
 #ifndef P11_CT_H_
@@ -41,5 +42,11 @@
 
 upki_ct_timestamp *p11_ct_decode_timestamps (const CK_ATTRIBUTE *attr,
 					     size_t *count);
+
+bool               p11_ct_extract_sct_list  (p11_dict *asn1_defs,
+					     const unsigned char *ext,
+					     size_t ext_len,
+					     unsigned char **out,
+					     size_t *out_len);
 
 #endif	/* P11_CT_H_ */

@@ -82,6 +82,10 @@ trust_sources = [
   'trust.c'
 ]
 
+if with_upki
+  trust_sources += ['check-revocation.c']
+endif
+
 executable('trust',
            trust_sources,
            c_args: common_c_args,

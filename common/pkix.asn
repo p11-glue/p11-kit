@@ -541,4 +541,12 @@ RSAPublicKey ::= SEQUENCE {
     modulus INTEGER,
     publicExponent INTEGER }
 
+-- rfc6962
+
+-- The SCTs embedded in a certificate, encoded in the TLS presentation
+-- language and wrapped in an OCTET STRING (RFC 6962 Section 3.3, kept
+-- by RFC 9162 Appendix A)
+
+SignedCertificateTimestampList ::= OCTET STRING
+
 END
