@@ -362,13 +362,70 @@ extract_clear (p11_enumerate *ex)
 	ex->purposes = NULL;
 }
 
+static bool
+has_purpose (p11_array *purposes,
+             const char *oid)
+{
+	int i;
+
+	for (i = 0; i < purposes->num; i++) {
+		if (strcmp (purposes->elem[i], oid) == 0 ||
+		    strcmp (purposes->elem[i], P11_OID_ANY_EXTENDED_KEY_USAGE_STR) == 0)
+			return true;
+	}
+
+	return false;
+}
+
+static bool
+match_purposes (p11_enumerate *ex)
+{
+	p11_array *rejects = NULL;
+	CK_BBOOL distrusted;
+	unsigned char *value;
+	p11_dictiter iter;
+	asn1_node ext = NULL;
+	bool matches = false;
+	size_t length;
+	void *oid;
+
+	/* Rejected purposes only restrict what is not distrusted entirely */
+	if (ex->attached &&
+	    !(p11_attrs_find_bool (ex->attrs, CKA_X_DISTRUSTED, &distrusted) && distrusted))
+		ext = p11_dict_get (ex->attached, P11_OID_OPENSSL_REJECT);
+
+	if (ext != NULL) {
+		value = p11_asn1_read (ext, "extnValue", &length);
+		return_val_if_fail (value != NULL, false);
+		rejects = p11_x509_parse_extended_key_usage (ex->asn1_defs, value, length);
+		free (value);
+		if (rejects == NULL) {
+			p11_message (_("invalid reject key usage certificate extension"));
+			return false;
+		}
+	}
+
+	/*
+	 * Note that the lack of purposes noted on the certificate means they
+	 * match any purpose. This is the behavior of the ExtendedKeyUsage
+	 * extension. An explicitly rejected purpose never matches.
+	 */
+	p11_dict_iterate (ex->limit_to_purposes, &iter);
+	while (!matches && p11_dict_next (&iter, &oid, NULL)) {
+		matches = !(rejects && has_purpose (rejects, oid)) &&
+		          (!ex->purposes || has_purpose (ex->purposes, oid));
+	}
+
+	p11_array_free (rejects);
+	return matches;
+}
+
 static CK_RV
 on_iterate_load_filter (p11_kit_iter *iter,
                         CK_BBOOL *matches,
                         void *data)
 {
 	p11_enumerate *ex = data;
-	int i;
 
 	extract_clear (ex);
 
@@ -378,25 +435,9 @@ on_iterate_load_filter (p11_kit_iter *iter,
 		return CKR_OK;
 	}
 
-	/*
-	 * Limit to certain purposes. Note that the lack of purposes noted
-	 * on the certificate means they match any purpose. This is the
-	 * behavior of the ExtendedKeyUsage extension.
-	 */
-	if (ex->limit_to_purposes && ex->purposes) {
+	/* Limit to certain purposes */
+	if (ex->limit_to_purposes && !match_purposes (ex))
 		*matches = CK_FALSE;
-		for (i = 0; i < ex->purposes->num; i++) {
-			if (strcmp (ex->purposes->elem[i], P11_OID_ANY_EXTENDED_KEY_USAGE_STR) == 0) {
-				p11_debug ("anyExtendedKeyUsage is set, skipping filtering by purposes");
-				*matches = CK_TRUE;
-				break;
-			}
-			if (p11_dict_get (ex->limit_to_purposes, ex->purposes->elem[i])) {
-				*matches = CK_TRUE;
-				break;
-			}
-		}
-	}
 
 	return CKR_OK;
 }

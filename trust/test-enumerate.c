@@ -273,6 +273,33 @@ static CK_ATTRIBUTE extension_eku_any[] = {
 	{ CKA_INVALID },
 };
 
+static CK_ATTRIBUTE extension_reject_server[] = {
+	{ CKA_CLASS, &extension_class, sizeof (extension_class) },
+	{ CKA_ID, "ID1", 3 },
+	{ CKA_OBJECT_ID, (void *)P11_OID_OPENSSL_REJECT, sizeof (P11_OID_OPENSSL_REJECT) },
+	{ CKA_PUBLIC_KEY_INFO, (void *)test_cacert3_ca_public_key, sizeof (test_cacert3_ca_public_key) },
+	{ CKA_VALUE, "\x30\x1a\x06\x0a\x2b\x06\x01\x04\x01\x99\x77\x06\x0a\x01\x04\x0c\x30\x0a\x06\x08\x2b\x06\x01\x05\x05\x07\x03\x01", 28 },
+	{ CKA_INVALID },
+};
+
+static CK_ATTRIBUTE extension_reject_any[] = {
+	{ CKA_CLASS, &extension_class, sizeof (extension_class) },
+	{ CKA_ID, "ID1", 3 },
+	{ CKA_OBJECT_ID, (void *)P11_OID_OPENSSL_REJECT, sizeof (P11_OID_OPENSSL_REJECT) },
+	{ CKA_PUBLIC_KEY_INFO, (void *)test_cacert3_ca_public_key, sizeof (test_cacert3_ca_public_key) },
+	{ CKA_VALUE, "\x30\x16\x06\x0a\x2b\x06\x01\x04\x01\x99\x77\x06\x0a\x01\x04\x08\x30\x06\x06\x04\x55\x1d\x25\x00", 24 },
+	{ CKA_INVALID },
+};
+
+static CK_ATTRIBUTE extension_reject_invalid[] = {
+	{ CKA_CLASS, &extension_class, sizeof (extension_class) },
+	{ CKA_ID, "ID1", 3 },
+	{ CKA_OBJECT_ID, (void *)P11_OID_OPENSSL_REJECT, sizeof (P11_OID_OPENSSL_REJECT) },
+	{ CKA_PUBLIC_KEY_INFO, (void *)test_cacert3_ca_public_key, sizeof (test_cacert3_ca_public_key) },
+	{ CKA_VALUE, "\x30\x15\x06\x0a\x2b\x06\x01\x04\x01\x99\x77\x06\x0a\x01\x04\x07\x69\x6e\x76\x61\x6c\x69\x64", 23 },
+	{ CKA_INVALID },
+};
+
 static void
 test_info_simple_certificate (void)
 {
@@ -421,6 +448,144 @@ test_limit_to_purpose_match_any (void)
 	assert_num_eq (CKR_OK, rv);
 
 	p11_message_loud ();
+}
+
+static void
+test_limit_to_purpose_reject_any (void)
+{
+	CK_RV rv;
+
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_trusted);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_eku_any);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_reject_server);
+
+	p11_enumerate_opt_purpose (&test.ex, P11_OID_SERVER_AUTH_STR);
+	p11_enumerate_ready (&test.ex, NULL);
+
+	p11_message_quiet ();
+
+	rv = p11_kit_iter_next (test.ex.iter);
+	assert_num_eq (CKR_CANCEL, rv);
+
+	p11_message_loud ();
+}
+
+static void
+test_limit_to_purpose_reject_any_other (void)
+{
+	CK_RV rv;
+
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_trusted);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_eku_any);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_reject_server);
+
+	p11_enumerate_opt_purpose (&test.ex, P11_OID_EMAIL_PROTECTION_STR);
+	p11_enumerate_ready (&test.ex, NULL);
+
+	p11_message_quiet ();
+
+	rv = p11_kit_iter_next (test.ex.iter);
+	assert_num_eq (CKR_OK, rv);
+
+	p11_message_loud ();
+}
+
+static void
+test_limit_to_purpose_reject_any_multiple (void)
+{
+	CK_RV rv;
+
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_trusted);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_eku_any);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_reject_server);
+
+	p11_enumerate_opt_purpose (&test.ex, P11_OID_SERVER_AUTH_STR);
+	p11_enumerate_opt_purpose (&test.ex, P11_OID_EMAIL_PROTECTION_STR);
+	p11_enumerate_ready (&test.ex, NULL);
+
+	p11_message_quiet ();
+
+	rv = p11_kit_iter_next (test.ex.iter);
+	assert_num_eq (CKR_OK, rv);
+
+	p11_message_loud ();
+}
+
+static void
+test_limit_to_purpose_reject_without_eku (void)
+{
+	CK_RV rv;
+
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_trusted);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_reject_server);
+
+	p11_enumerate_opt_purpose (&test.ex, P11_OID_SERVER_AUTH_STR);
+	p11_enumerate_ready (&test.ex, NULL);
+
+	p11_message_quiet ();
+
+	rv = p11_kit_iter_next (test.ex.iter);
+	assert_num_eq (CKR_CANCEL, rv);
+
+	p11_message_loud ();
+}
+
+static void
+test_limit_to_purpose_reject_every (void)
+{
+	CK_RV rv;
+
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_trusted);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_eku_server_client);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_reject_any);
+
+	p11_enumerate_opt_purpose (&test.ex, P11_OID_SERVER_AUTH_STR);
+	p11_enumerate_ready (&test.ex, NULL);
+
+	p11_message_quiet ();
+
+	rv = p11_kit_iter_next (test.ex.iter);
+	assert_num_eq (CKR_CANCEL, rv);
+
+	p11_message_loud ();
+}
+
+static void
+test_limit_to_purpose_reject_invalid (void)
+{
+	CK_RV rv;
+
+	mock_module_add_object (MOCK_SLOT_ONE_ID, cacert3_trusted);
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_reject_invalid);
+
+	p11_enumerate_opt_purpose (&test.ex, P11_OID_SERVER_AUTH_STR);
+	p11_enumerate_ready (&test.ex, NULL);
+
+	p11_kit_be_quiet ();
+
+	rv = p11_kit_iter_next (test.ex.iter);
+	assert_num_eq (CKR_CANCEL, rv);
+
+	p11_kit_be_loud ();
+}
+
+static void
+test_limit_to_purpose_reject_distrusted (void)
+{
+	CK_ATTRIBUTE public_key = { CKA_PUBLIC_KEY_INFO, (void *)test_cacert3_ca_public_key, sizeof (test_cacert3_ca_public_key) };
+	CK_RV rv;
+
+	mock_module_take_object (MOCK_SLOT_ONE_ID, p11_attrs_build (p11_attrs_dup (cacert3_distrusted), &public_key, NULL));
+	mock_module_add_object (MOCK_SLOT_ONE_ID, extension_reject_server);
+
+	p11_kit_iter_add_filter (test.ex.iter, certificate_filter, 1);
+	test.ex.flags |= P11_ENUMERATE_BLOCKLIST;
+	p11_enumerate_opt_purpose (&test.ex, P11_OID_SERVER_AUTH_STR);
+	p11_enumerate_ready (&test.ex, NULL);
+
+	/* A distrusted certificate stays in the blocklist */
+	rv = p11_kit_iter_next (test.ex.iter);
+	assert_num_eq (CKR_OK, rv);
 }
 
 static void
@@ -580,6 +745,13 @@ main (int argc,
 	p11_test (test_limit_to_purpose_match, "/extract/test_limit_to_purpose_match");
 	p11_test (test_limit_to_purpose_no_match, "/extract/test_limit_to_purpose_no_match");
 	p11_test (test_limit_to_purpose_match_any, "/extract/test_limit_to_purpose_no_match_any");
+	p11_test (test_limit_to_purpose_reject_any, "/extract/test_limit_to_purpose_reject_any");
+	p11_test (test_limit_to_purpose_reject_any_other, "/extract/test_limit_to_purpose_reject_any_other");
+	p11_test (test_limit_to_purpose_reject_any_multiple, "/extract/test_limit_to_purpose_reject_any_multiple");
+	p11_test (test_limit_to_purpose_reject_without_eku, "/extract/test_limit_to_purpose_reject_without_eku");
+	p11_test (test_limit_to_purpose_reject_every, "/extract/test_limit_to_purpose_reject_every");
+	p11_test (test_limit_to_purpose_reject_invalid, "/extract/test_limit_to_purpose_reject_invalid");
+	p11_test (test_limit_to_purpose_reject_distrusted, "/extract/test_limit_to_purpose_reject_distrusted");
 	p11_test (test_duplicate_extract, "/extract/test_duplicate_extract");
 	p11_test (test_duplicate_distrusted, "/extract/test-duplicate-distrusted");
 	p11_test (test_trusted_match, "/extract/test_trusted_match");

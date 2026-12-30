@@ -143,10 +143,10 @@ static const char P11_OID_ANY_EXTENDED_KEY_USAGE_STR[] = "2.5.29.37.0";
  * It is not expected (or supported) for others outside of p11-kit
  * to read this information at this point.
  *
- * This extension is never marked critical. It is not necessary to
- * respect information in this certificate extension given that the
- * ExtendedKeyUsage extension carries the same information as an
- * allowlist.
+ * This extension is never marked critical. The ExtendedKeyUsage extension
+ * usually carries the same information as an allowlist, but not when it
+ * contains anyExtendedKeyUsage or is missing. So a purpose listed here has
+ * to be treated as rejected in any case.
  */
 static const unsigned char P11_OID_OPENSSL_REJECT[] =
 	{ 0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x99, 0x77, 0x06, 0x0a, 0x01 };
