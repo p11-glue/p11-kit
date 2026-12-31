@@ -210,7 +210,7 @@ proto_read_attribute_array (p11_rpc_message *msg,
                             CK_ULONG len)
 {
 	uint32_t i, num;
-	CK_RV ret;
+	CK_RV ret, server_ret;
 
 	assert (len != 0);
 	assert (msg != NULL);
@@ -287,10 +287,14 @@ proto_read_attribute_array (p11_rpc_message *msg,
 		return PARSE_ERROR;
 
 	/* Read in the code that goes along with these attributes */
-	if (!p11_rpc_message_read_ulong (msg, &ret))
+	if (!p11_rpc_message_read_ulong (msg, &server_ret))
 		return PARSE_ERROR;
 
-	return ret;
+	/*
+	 * The server may have had enough space for a value that doesn't fit
+	 * the caller's buffer: don't let its CKR_OK hide that.
+	 */
+	return server_ret == CKR_OK ? ret : server_ret;
 }
 
 static CK_RV

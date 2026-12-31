@@ -169,3 +169,26 @@ jobs:
         with:
           submodules: true
       - uses: ./.github/actions/basic-meson
+
+  rpc-interop:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 0.25.3 is the last release before the RPC code began to check
+        # attribute lengths
+        release: ["0.25.3", "0.26.6"]
+    container:
+      image: ghcr.io/p11-glue/p11-kit:master
+    steps:
+      # Checkout repo
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.release }}
+          path: old-release
+          submodules: true
+      - run: dnf install -y glibc-devel.i686 libgcc.i686 libatomic.i686
+      - run: build/rpc-interop.sh old-release /tmp/rpc-interop

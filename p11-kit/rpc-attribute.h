@@ -38,6 +38,9 @@
 
 #include "rpc-message.h"
 
+uint32_t         p11_rpc_attribute_peer_length           (CK_ATTRIBUTE_TYPE type,
+							  uint32_t length);
+
 bool             p11_rpc_message_get_attribute           (p11_rpc_message *msg,
 							  p11_buffer *buffer,
 							  size_t *offset,
