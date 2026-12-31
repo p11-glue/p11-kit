@@ -395,31 +395,6 @@ proto_read_ulong_array (p11_rpc_message *msg, CK_ULONG_PTR arr,
 	return p11_buffer_failed (msg->input) ? PARSE_ERROR : CKR_OK;
 }
 
-static void
-mechanism_list_purge (CK_MECHANISM_TYPE_PTR mechs,
-                      CK_ULONG *n_mechs)
-{
-	CK_ULONG i;
-
-	assert (mechs != NULL);
-	assert (n_mechs != NULL);
-
-	/* Trim unsupported mechanisms at the end */
-	for (; *n_mechs > 0 && !p11_rpc_mechanism_is_supported (mechs[*n_mechs - 1]); --*n_mechs)
-		;
-
-	for (i = 0; i < *n_mechs; ++i) {
-		if (!p11_rpc_mechanism_is_supported (mechs[i])) {
-			/* Remove the mechanism from the list */
-			memmove (&mechs[i], &mechs[i + 1],
-				 (*n_mechs - (i + 1)) * sizeof (CK_MECHANISM_TYPE));
-
-			--(*n_mechs);
-			--i;
-		}
-	}
-}
-
 static CK_RV
 proto_write_mechanism (p11_rpc_message *msg,
                        CK_MECHANISM_PTR mech)
@@ -439,9 +414,6 @@ proto_write_mechanism (p11_rpc_message *msg,
 		p11_rpc_buffer_add_uint32 (msg->output, 0xffffffff);
 		return p11_buffer_failed (msg->output) ? CKR_HOST_MEMORY : CKR_OK;
 	}
-
-	if (!p11_rpc_mechanism_is_supported (mech->mechanism))
-		return CKR_MECHANISM_INVALID;
 
 	/*
 	 * PKCS#11 mechanism parameters are not easy to serialize. They're
@@ -689,8 +661,6 @@ proto_read_sesssion_info (p11_rpc_message *msg,
 		{ _ret = CKR_HOST_MEMORY; goto _cleanup; }
 
 #define IN_MECHANISM_TYPE(val) \
-	if(!p11_rpc_mechanism_is_supported (val)) \
-		{ _ret = CKR_MECHANISM_INVALID; goto _cleanup; } \
 	if (!p11_rpc_message_write_ulong (&_msg, val)) \
 		{ _ret = CKR_HOST_MEMORY; goto _cleanup; }
 
@@ -760,9 +730,7 @@ proto_read_sesssion_info (p11_rpc_message *msg,
 	if (len == NULL) \
 		_ret = CKR_ARGUMENTS_BAD; \
 	if (_ret == CKR_OK) \
-		_ret = proto_read_ulong_array (&_msg, (arr), (len), *(len)); \
-	if (_ret == CKR_OK && arr) \
-		mechanism_list_purge (arr, len);
+		_ret = proto_read_ulong_array (&_msg, (arr), (len), *(len));
 
 #define OUT_MECHANISM_INFO(info) \
 	if (info == NULL) \

@@ -45,6 +45,13 @@
 #include <assert.h>
 #include <limits.h>
 #include <string.h>
+#ifdef _GNU_SOURCE
+#include <search.h>
+#include <stdio.h>
+#include <stdlib.h>
+#endif
+
+
 
 #define ELEMS(x) (sizeof (x) / sizeof (x[0]))
 
@@ -3158,8 +3165,83 @@ static p11_rpc_mechanism_serializer p11_rpc_byte_array_mechanism_serializer = {
 	0, p11_rpc_buffer_add_byte_array_value, p11_rpc_buffer_get_byte_array_value
 };
 
-static bool
-mechanism_has_sane_parameters (CK_MECHANISM_TYPE type)
+
+static
+p11_rpc_mechanism_serializer *get_serializer (CK_MECHANISM_TYPE type)
+{
+	p11_rpc_mechanism_serializer *serializer = NULL;
+#ifdef _GNU_SOURCE
+	ENTRY item, *found_item;
+	static struct hsearch_data *mechanism_table = NULL;
+
+	char *ulong_to_string (unsigned long ul)
+	{
+		char *str = NULL;
+		if (asprintf(&str, "%lx", ul) == -1)
+			return NULL;
+		return str;
+	}
+
+	if (mechanism_table == NULL) {
+		if ((mechanism_table = calloc(1, sizeof(struct hsearch_data))) == NULL) {
+			fprintf(stderr, "Failed to allocate mechanism hash table\n");
+			abort();
+		}
+		if (hcreate_r(ELEMS(p11_rpc_mechanism_serializers), mechanism_table) == 0) {
+			fprintf(stderr, "Failed to initialize mechanism hash table\n");
+			abort();
+		}
+		{
+			int i;
+			ENTRY *found_item;
+			for (i = 0; i < ELEMS(p11_rpc_mechanism_serializers); i++) {
+				if ((item.key = ulong_to_string(p11_rpc_mechanism_serializers[i].type)) == NULL) {
+					fprintf(stderr, "Failed to allocate key for mechanism hash table\n");
+					abort();
+				}
+				item.data = &p11_rpc_mechanism_serializers[i];
+				if (hsearch_r(item, ENTER, &found_item, mechanism_table) == 0) {
+					fprintf(stderr, "Failed to enter item into mechanism hash table\n");
+					abort();
+				}
+			}
+		}
+	}
+	if ((item.key = ulong_to_string(type)) == NULL)
+		return NULL;
+	if (hsearch_r(item, FIND, &found_item, mechanism_table) != 0) {
+		serializer = found_item->data;
+	}
+	free(item.key);
+#else
+	for (size_t i = 0; i < ELEMS(p11_rpc_mechanism_serializers); i++) {
+		if (p11_rpc_mechanism_serializers[i].type == type) {
+			serializer = &p11_rpc_mechanism_serializers[i];
+			break;
+		}
+	}
+#endif
+	return serializer;
+}
+
+static
+p11_rpc_param_update_serializer *get_update_serializer (CK_MECHANISM_TYPE type)
+{
+	p11_rpc_param_update_serializer *serializer = NULL;
+	size_t i;
+
+	for (i = 0; i < ELEMS (p11_rpc_mech_param_update_serializers ); i++) {
+		if (p11_rpc_mech_param_update_serializers[i].type == type) {
+			serializer = &p11_rpc_mech_param_update_serializers[i];
+			break;
+		}
+	}
+	return serializer;
+}
+
+
+bool
+p11_rpc_mechanism_is_supported (CK_MECHANISM_TYPE type)
 {
 	int i;
 
@@ -3169,205 +3251,40 @@ mechanism_has_sane_parameters (CK_MECHANISM_TYPE type)
 			if (p11_rpc_mechanisms_override_supported[i] == type)
 				return true;
 		}
-
 		return false;
 	}
 
-	for (i = 0; i < ELEMS(p11_rpc_mechanism_serializers); i++) {
-		if (p11_rpc_mechanism_serializers[i].type == type)
-			return true;
-	}
-
-	return false;
+	p11_rpc_mechanism_serializer *serializer = get_serializer(type);
+	return serializer != NULL;
 }
 
-static bool
-mechanism_has_no_parameters (CK_MECHANISM_TYPE mech)
-{
-	/* This list is incomplete */
-
-	switch (mech) {
-	case CKM_RSA_PKCS_KEY_PAIR_GEN:
-	case CKM_RSA_X9_31_KEY_PAIR_GEN:
-	case CKM_RSA_PKCS:
-	case CKM_RSA_9796:
-	case CKM_RSA_X_509:
-	case CKM_RSA_X9_31:
-	case CKM_MD2_RSA_PKCS:
-	case CKM_MD5_RSA_PKCS:
-	case CKM_SHA1_RSA_PKCS:
-	case CKM_SHA224_RSA_PKCS:
-	case CKM_SHA256_RSA_PKCS:
-	case CKM_SHA384_RSA_PKCS:
-	case CKM_SHA512_RSA_PKCS:
-	case CKM_RIPEMD128_RSA_PKCS:
-	case CKM_RIPEMD160_RSA_PKCS:
-	case CKM_SHA1_RSA_X9_31:
-	case CKM_DSA_KEY_PAIR_GEN:
-	case CKM_DSA_PARAMETER_GEN:
-	case CKM_DSA:
-	case CKM_DSA_SHA1:
-	case CKM_FORTEZZA_TIMESTAMP:
-	case CKM_EC_KEY_PAIR_GEN:
-	case CKM_ECDSA:
-	case CKM_ECDSA_SHA1:
-	case CKM_ECDSA_SHA224:
-	case CKM_ECDSA_SHA256:
-	case CKM_ECDSA_SHA384:
-	case CKM_ECDSA_SHA512:
-	case CKM_EC_EDWARDS_KEY_PAIR_GEN:
-	case CKM_DH_PKCS_KEY_PAIR_GEN:
-	case CKM_DH_PKCS_PARAMETER_GEN:
-	case CKM_X9_42_DH_KEY_PAIR_GEN:
-	case CKM_X9_42_DH_PARAMETER_GEN:
-	case CKM_KEA_KEY_PAIR_GEN:
-	case CKM_GENERIC_SECRET_KEY_GEN:
-	case CKM_RC2_KEY_GEN:
-	case CKM_RC4_KEY_GEN:
-	case CKM_RC4:
-	case CKM_RC5_KEY_GEN:
-	case CKM_AES_KEY_GEN:
-	case CKM_AES_ECB:
-	case CKM_AES_MAC:
-	case CKM_AES_CMAC:
-	case CKM_DES_KEY_GEN:
-	case CKM_DES2_KEY_GEN:
-	case CKM_DES3_KEY_GEN:
-	case CKM_CDMF_KEY_GEN:
-	case CKM_CAST_KEY_GEN:
-	case CKM_CAST3_KEY_GEN:
-	case CKM_CAST128_KEY_GEN:
-	case CKM_IDEA_KEY_GEN:
-	case CKM_SSL3_PRE_MASTER_KEY_GEN:
-	case CKM_TLS_PRE_MASTER_KEY_GEN:
-	case CKM_SKIPJACK_KEY_GEN:
-	case CKM_BATON_KEY_GEN:
-	case CKM_JUNIPER_KEY_GEN:
-	case CKM_RC2_ECB:
-	case CKM_DES_ECB:
-	case CKM_DES3_ECB:
-	case CKM_CDMF_ECB:
-	case CKM_CAST_ECB:
-	case CKM_CAST3_ECB:
-	case CKM_CAST128_ECB:
-	case CKM_RC5_ECB:
-	case CKM_IDEA_ECB:
-	case CKM_RC2_MAC:
-	case CKM_DES_MAC:
-	case CKM_DES3_MAC:
-	case CKM_DES3_CMAC:
-	case CKM_CDMF_MAC:
-	case CKM_CAST_MAC:
-	case CKM_CAST3_MAC:
-	case CKM_RC5_MAC:
-	case CKM_IDEA_MAC:
-	case CKM_SKIPJACK_WRAP:
-	case CKM_BATON_WRAP:
-	case CKM_JUNIPER_WRAP:
-	case CKM_MD2:
-	case CKM_MD2_HMAC:
-	case CKM_MD5:
-	case CKM_MD5_HMAC:
-	case CKM_SHA_1:
-	case CKM_SHA_1_HMAC:
-	case CKM_SHA1_KEY_DERIVATION:
-	case CKM_SHA224:
-	case CKM_SHA224_HMAC:
-	case CKM_SHA224_KEY_DERIVATION:
-	case CKM_SHA256:
-	case CKM_SHA256_HMAC:
-	case CKM_SHA256_KEY_DERIVATION:
-	case CKM_SHA384:
-	case CKM_SHA384_HMAC:
-	case CKM_SHA384_KEY_DERIVATION:
-	case CKM_SHA512:
-	case CKM_SHA512_HMAC:
-	case CKM_SHA512_KEY_DERIVATION:
-	case CKM_SHA512_T_KEY_DERIVATION:
-	case CKM_SHA512_224:
-	case CKM_SHA512_224_HMAC:
-	case CKM_SHA512_224_KEY_DERIVATION:
-	case CKM_SHA512_256:
-	case CKM_SHA512_256_HMAC:
-	case CKM_SHA512_256_KEY_DERIVATION:
-	case CKM_FASTHASH:
-	case CKM_RIPEMD128:
-	case CKM_RIPEMD128_HMAC:
-	case CKM_RIPEMD160:
-	case CKM_RIPEMD160_HMAC:
-	case CKM_KEY_WRAP_LYNKS:
-	case CKM_IBM_SHA3_224:
-	case CKM_IBM_SHA3_256:
-	case CKM_IBM_SHA3_384:
-	case CKM_IBM_SHA3_512:
-	case CKM_IBM_CMAC:
-	case CKM_IBM_DILITHIUM:
-	case CKM_IBM_SHA3_224_HMAC:
-	case CKM_IBM_SHA3_256_HMAC:
-	case CKM_IBM_SHA3_384_HMAC:
-	case CKM_IBM_SHA3_512_HMAC:
-	case CKM_IBM_ED25519_SHA512:
-	case CKM_IBM_ED448_SHA3:
-	/* PKCS#11 3.2 */
-	case CKM_ML_KEM_KEY_PAIR_GEN:
-	case CKM_ML_KEM:
-	case CKM_ML_DSA_KEY_PAIR_GEN:
-	case CKM_SLH_DSA_KEY_PAIR_GEN:
-	case CKM_HSS_KEY_PAIR_GEN:
-	case CKM_HSS:
-	case CKM_XMSS_KEY_PAIR_GEN:
-	case CKM_XMSSMT_KEY_PAIR_GEN:
-	case CKM_XMSS:
-	case CKM_XMSSMT:
-		return true;
-	default:
-		return false;
-	};
-}
-
-bool
-p11_rpc_mechanism_is_supported (CK_MECHANISM_TYPE mech)
-{
-	if (mechanism_has_no_parameters (mech) ||
-	    mechanism_has_sane_parameters (mech))
-		return true;
-	return false;
-}
 
 void
 p11_rpc_buffer_add_mechanism (p11_buffer *buffer, const CK_MECHANISM *mech)
 {
 	p11_rpc_mechanism_serializer *serializer = NULL;
-	size_t i;
 
 	/* The mechanism type */
 	p11_rpc_buffer_add_uint32 (buffer, mech->mechanism);
 
-	if (mechanism_has_no_parameters (mech->mechanism)) {
-		return;
-	}
 
-	assert (mechanism_has_sane_parameters (mech->mechanism));
-
+	// Add the has_param flag to indicate if the mechanism has parameters
 	if (mech->pParameter == NULL && mech->ulParameterLen == 0) {
 		p11_rpc_buffer_add_byte (buffer, 0);
 		return;
-	} else {
-		p11_rpc_buffer_add_byte (buffer, 1);
 	}
+	p11_rpc_buffer_add_byte (buffer, 1);
+	assert (p11_rpc_mechanism_is_supported (mech->mechanism));
 
-	for (i = 0; i < ELEMS (p11_rpc_mechanism_serializers); i++) {
-		if (p11_rpc_mechanism_serializers[i].type == mech->mechanism) {
-			serializer = &p11_rpc_mechanism_serializers[i];
-			break;
-		}
-	}
-
+	serializer = get_serializer(mech->mechanism);
 	if (serializer == NULL)
 		serializer = &p11_rpc_byte_array_mechanism_serializer;
 
 	serializer->encode (buffer, mech->pParameter, mech->ulParameterLen);
 }
+
+
+
 
 bool
 p11_rpc_buffer_get_mechanism (p11_buffer *buffer,
@@ -3376,7 +3293,6 @@ p11_rpc_buffer_get_mechanism (p11_buffer *buffer,
 {
 	uint32_t mechanism;
 	p11_rpc_mechanism_serializer *serializer = NULL;
-	size_t i;
 	unsigned char has_param;
 
 	/* The mechanism type */
@@ -3394,8 +3310,6 @@ p11_rpc_buffer_get_mechanism (p11_buffer *buffer,
 		mech->ulParameterLen = 0;
 		mech->pParameter = NULL;
 		return true;
-	} else if (mechanism_has_no_parameters (mech->mechanism)) {
-		return true;
 	}
 
 	if (!p11_rpc_buffer_get_byte (buffer, offset, &has_param))
@@ -3407,15 +3321,9 @@ p11_rpc_buffer_get_mechanism (p11_buffer *buffer,
 		return true;
 	}
 
-	for (i = 0; i < ELEMS (p11_rpc_mechanism_serializers); i++) {
-		if (p11_rpc_mechanism_serializers[i].type == mech->mechanism) {
-			serializer = &p11_rpc_mechanism_serializers[i];
-			break;
-		}
-	}
+	serializer = get_serializer(mech->mechanism);
 
-	if (serializer == NULL)
-		serializer = &p11_rpc_byte_array_mechanism_serializer;
+	serializer = serializer ? serializer : &p11_rpc_byte_array_mechanism_serializer;
 
 	if (!serializer->decode (buffer, offset, mech->pParameter,
 				 &mech->ulParameterLen))
@@ -3429,11 +3337,6 @@ p11_rpc_buffer_add_mech_param_update (p11_buffer *buffer, const CK_MECHANISM *me
 				      bool length_only)
 {
 	p11_rpc_param_update_serializer *serializer = NULL;
-	size_t i;
-
-	if (mechanism_has_no_parameters (mech->mechanism)) {
-		return;
-	}
 
 	if (mech->pParameter == NULL && mech->ulParameterLen == 0) {
 		p11_rpc_buffer_add_byte (buffer, 0);
@@ -3442,13 +3345,7 @@ p11_rpc_buffer_add_mech_param_update (p11_buffer *buffer, const CK_MECHANISM *me
 		p11_rpc_buffer_add_byte (buffer, 1);
 	}
 
-	for (i = 0; i < ELEMS (p11_rpc_mech_param_update_serializers); i++) {
-		if (p11_rpc_mech_param_update_serializers[i].type == mech->mechanism) {
-			serializer = &p11_rpc_mech_param_update_serializers[i];
-			break;
-		}
-	}
-
+	serializer = get_update_serializer(mech->mechanism);
 	if (serializer == NULL)
 		return;
 
@@ -3461,14 +3358,7 @@ p11_rpc_buffer_get_mech_param_update (p11_buffer *buffer,
 				      CK_MECHANISM *mech)
 {
 	p11_rpc_param_update_serializer *serializer = NULL;
-	size_t i;
 	unsigned char has_param;
-
-	if (mechanism_has_no_parameters (mech->mechanism)) {
-		mech->ulParameterLen = 0;
-		mech->pParameter = NULL;
-		return true;
-	}
 
 	if (!p11_rpc_buffer_get_byte (buffer, offset, &has_param))
 		return false;
@@ -3479,13 +3369,7 @@ p11_rpc_buffer_get_mech_param_update (p11_buffer *buffer,
 		return true;
 	}
 
-	for (i = 0; i < ELEMS (p11_rpc_mech_param_update_serializers); i++) {
-		if (p11_rpc_mech_param_update_serializers[i].type == mech->mechanism) {
-			serializer = &p11_rpc_mech_param_update_serializers[i];
-			break;
-		}
-	}
-
+	serializer = get_update_serializer(mech->mechanism);
 	if (serializer == NULL)
 		return true;
 
