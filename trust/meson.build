@@ -3,10 +3,21 @@ libtrust_data_sources = [
   'x509.c'
 ]
 
+if with_upki
+  libtrust_data_sources += ['ct.c']
+endif
+
 libtrust_data = static_library('libtrust-data',
                                libtrust_data_sources,
                                include_directories: [configinc, commoninc],
                                dependencies: libp11_asn1_deps)
+
+upki_libs = []
+upki_sources = []
+if with_upki
+  subdir('upki-glue')
+  upki_libs += [upki_glue_lib]
+endif
 
 libtrust_sources = [
   'builder.c',
@@ -30,12 +41,13 @@ p11_kit_trust_c_args = [
 shared_module('p11-kit-trust',
               libtrust_sources,
               'module-init.c',
+              upki_sources,
               name_prefix: '',
               c_args: p11_kit_trust_c_args,
               dependencies: [libp11_library_dep] + libp11_asn1_deps + dlopen_deps,
               link_args: p11_module_ldflags,
               link_depends: [p11_module_symbol_map],
-              link_with: libtrust_data,
+              link_with: [libtrust_data] + upki_libs,
               install: true,
               install_dir: prefix / p11_module_path)
 
@@ -69,6 +81,10 @@ trust_sources = [
   'save.c',
   'trust.c'
 ]
+
+if with_upki
+  trust_sources += ['check-revocation.c']
+endif
 
 executable('trust',
            trust_sources,
@@ -133,7 +149,7 @@ if get_option('test')
                                     libp11_library_whole_dep :
                                     libp11_library_dep,
                                   libp11_test_dep] + libtasn1_deps + dlopen_deps,
-                   link_with: [libtrust_testable, libtrust_data, libtrust_test])
+                   link_with: [libtrust_testable, libtrust_data, libtrust_test] + upki_libs)
     test(name, t)
   endforeach
 
@@ -165,7 +181,7 @@ if get_option('test')
                                     libp11_library_whole_dep :
                                     libp11_library_dep,
                                   libp11_test_dep] + libtasn1_deps + libffi_deps + dlopen_deps,
-                   link_with: [libtrust_testable, libtrust_data, libtrust_test])
+                   link_with: [libtrust_testable, libtrust_data, libtrust_test] + upki_libs)
   endforeach
 
   if get_option('post_install_test') and host_system != 'windows'

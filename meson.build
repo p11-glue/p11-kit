@@ -452,6 +452,15 @@ endif
 trust_paths = get_option('trust_paths')
 conf.set_quoted('TRUST_PATHS', trust_paths)
 
+with_upki = false
+if with_trust_module
+  cargo = find_program('cargo', required: get_option('upki'))
+  if cargo.found()
+    conf.set('WITH_UPKI', 1)
+    with_upki = true
+  endif
+endif
+
 # --------------------------------------------------------------------
 # systemd
 

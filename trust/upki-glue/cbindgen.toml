@@ -1,0 +1,38 @@
+# cbindgen configuration: generates the internal upki-glue.h C header
+# from src/lib.rs.  This is invoked by Meson's Rust module (see
+# meson.build in this directory, requires Meson >= 1.12).  The header is
+# written into the build directory, where it can be included by the C
+# sources of the p11-kit-trust module (see ../meson.build).
+#
+# cbindgen parses only this crate (parse_deps is false by default), so
+# types from other crates stay opaque: the upki_config wrapper is emitted
+# as an opaque typedef because its field is private.
+#
+# Option reference: https://github.com/mozilla/cbindgen/blob/master/docs.md
+
+language = "C"
+
+# Keep a guard so accidental double-inclusion is an error, matching the
+# include_guard of the hand-written header this replaces.
+include_guard = "__UPKI_H__"
+
+# Map Rust usize to C size_t.  cbindgen defaults to uintptr_t (as in the
+# header generated for the upstream upki crate); size_t matches p11-kit
+# style.
+usize_is_size_t = true
+
+# Includes needed by the generated declarations: size_t, uint8_t, uint64_t.
+sys_includes = ["stddef.h", "stdint.h"]
+
+# Emit "typedef enum upki_result { ... } upki_result;" style declarations,
+# matching the header of the upstream upki crate.
+style = "both"
+
+header = """/*
+ * C interface of upki-glue (trust/upki-glue/src/lib.rs).  Internal to p11-kit;
+ * not installed.
+ *
+ * This file is generated from trust/upki-glue/src/lib.rs by cbindgen (see
+ * trust/upki-glue/meson.build and trust/upki-glue/cbindgen.toml): do not
+ * edit it by hand, and do not commit generated copies.
+ */"""

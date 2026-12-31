@@ -1031,6 +1031,27 @@ const static builder_schema trust_schema = {
 	}, common_populate
 };
 
+#ifdef WITH_UPKI
+const static builder_schema revocation_schema = {
+	GENERATED_CLASS,
+	{ COMMON_ATTRS,
+	  /*
+	   * A revocation status object, synthesized by the module itself
+	   * in sys_C_FindObjects() when the application asks about the
+	   * revocation of a certificate: the status in CKA_TRUST_SERVER_AUTH,
+	   * and the attributes of the query that asked for it, echoed back
+	   * so the application can tell which certificate the object refers
+	   * to.  See trust/module.c and common/pkcs11x.h.
+	   */
+	  { CKA_TRUST_SERVER_AUTH, CREATE },
+	  { CKA_SERIAL_NUMBER, CREATE },
+	  { CKA_X_ISSUER_PUBLIC_KEY_INFO, CREATE },
+	  { CKA_X_CT_TIMESTAMPS, CREATE },
+	  { CKA_INVALID },
+	}, common_populate
+};
+#endif
+
 const static builder_schema assertion_schema = {
 	GENERATED_CLASS,
 	{ COMMON_ATTRS,
@@ -1241,6 +1262,11 @@ p11_builder_build (void *bilder,
 
 	case CKO_NSS_TRUST:
 		return build_for_schema (builder, index, &trust_schema, attrs, merge, populate);
+
+#ifdef WITH_UPKI
+	case CKO_TRUST:
+		return build_for_schema (builder, index, &revocation_schema, attrs, merge, populate);
+#endif
 
 	case CKO_NSS_BUILTIN_ROOT_LIST:
 		return build_for_schema (builder, index, &builtin_schema, attrs, merge, populate);

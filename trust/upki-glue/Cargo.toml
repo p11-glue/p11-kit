@@ -1,0 +1,14 @@
+[package]
+name = "upki-glue"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+upki = { version = "1.0.5", default-features = false }
+sha2 = "0.11.3"
+
+[build-dependencies]
+cbindgen = "0.24.0"

@@ -108,6 +108,7 @@ trust_trust_SOURCES = \
 	trust/list.c trust/list.h \
 	trust/save.c trust/save.h \
 	trust/check-format.c trust/check-format.h \
+	trust/check-revocation.c trust/check-revocation.h \
 	trust/trust.c \
 	$(NULL)
 

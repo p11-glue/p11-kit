@@ -28,6 +28,7 @@ p11-kit/server.c
 trust/anchor.c
 trust/builder.c
 trust/check-format.c
+trust/check-revocation.c
 trust/dump.c
 trust/enumerate.c
 trust/extract.c
