@@ -302,6 +302,37 @@ test_uri_parse_with_id (void)
 }
 
 static void
+test_uri_parse_with_embedded_nul (void)
+{
+	const char *bad[] = {
+		"pkcs11:serial=%00REAL123",
+		"pkcs11:token=%00Token",
+		"pkcs11:model=%00Model",
+		"pkcs11:library-description=%00Library",
+		"pkcs11:slot-description=%00Slot",
+		"pkcs11:?pin-value=1234%005678",
+		"pkcs11:?pin-source=file:/safe%00/tmp/pin",
+		"pkcs11:?module-name=name%00other",
+		"pkcs11:?module-path=/safe/lib.so%00/tmp/evil.so",
+		"pkcs11:?vendor=abc%00def",
+		NULL
+	};
+	P11KitUri *uri;
+	int ret;
+	size_t i;
+
+	uri = p11_kit_uri_new ();
+	assert_ptr_not_null (uri);
+
+	for (i = 0; bad[i] != NULL; i++) {
+		ret = p11_kit_uri_parse (bad[i], P11_KIT_URI_FOR_ANY, uri);
+		assert_num_eq (P11_KIT_URI_BAD_ENCODING, ret);
+	}
+
+	p11_kit_uri_free (uri);
+}
+
+static void
 test_uri_parse_with_bad_string_encoding (void)
 {
 	P11KitUri *uri;
@@ -1647,6 +1678,7 @@ main (int argc,
 	p11_test (test_uri_parse_with_label_and_klass, "/uri/test_uri_parse_with_label_and_klass");
 	p11_test (test_uri_parse_with_label_and_new_klass, "/uri/parse-with-label-and-new-class");
 	p11_test (test_uri_parse_with_id, "/uri/test_uri_parse_with_id");
+	p11_test (test_uri_parse_with_embedded_nul, "/uri/test_uri_parse_with_embedded_nul");
 	p11_test (test_uri_parse_with_bad_string_encoding, "/uri/test_uri_parse_with_bad_string_encoding");
 	p11_test (test_uri_parse_with_bad_hex_encoding, "/uri/test_uri_parse_with_bad_hex_encoding");
 	p11_test (test_uri_parse_with_token, "/uri/test_uri_parse_with_token");
