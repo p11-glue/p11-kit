@@ -1367,6 +1367,35 @@ parse_class_attribute (const char *name_start, const char *name_end,
 	return 1;
 }
 
+/*
+ * Decode a text value. An embedded NUL cannot be represented in the
+ * fixed size struct fields or the C strings used for query values, and
+ * a leading NUL in a struct field means the field is not set, so a
+ * value such as serial=%00REAL123 would match any token instead of
+ * the named one. Reject it instead of silently dropping the value.
+ * The id and object attributes carry an explicit length and are not
+ * decoded through here.
+ */
+static unsigned char *
+decode_text (const char *start, const char *end, size_t *length)
+{
+	unsigned char *value;
+	size_t value_length;
+
+	value = p11_url_decode (start, end, P11_URL_WHITESPACE, &value_length);
+	if (value == NULL)
+		return NULL;
+
+	if (memchr (value, '\0', value_length) != NULL) {
+		free (value);
+		return NULL;
+	}
+
+	if (length != NULL)
+		*length = value_length;
+	return value;
+}
+
 static int
 parse_struct_info (unsigned char *where, size_t length, const char *start,
                    const char *end, P11KitUri *uri)
@@ -1376,7 +1405,7 @@ parse_struct_info (unsigned char *where, size_t length, const char *start,
 
 	assert (start <= end);
 
-	value = p11_url_decode (start, end, P11_URL_WHITESPACE, &value_length);
+	value = decode_text (start, end, &value_length);
 	if (value == NULL)
 		return P11_KIT_URI_BAD_ENCODING;
 
@@ -1574,14 +1603,14 @@ parse_pin_query (const char *name_start, const char *name_end,
 
 	if (str_range_equal ("pinfile", name_start, name_end) ||
 	    str_range_equal ("pin-source", name_start, name_end)) {
-		value = p11_url_decode (start, end, P11_URL_WHITESPACE, NULL);
+		value = decode_text (start, end, NULL);
 		if (value == NULL)
 			return P11_KIT_URI_BAD_ENCODING;
 		free (uri->pin_source);
 		uri->pin_source = (char*)value;
 		return 1;
 	} else if (str_range_equal ("pin-value", name_start, name_end)) {
-		value = p11_url_decode (start, end, P11_URL_WHITESPACE, NULL);
+		value = decode_text (start, end, NULL);
 		if (value == NULL)
 			return P11_KIT_URI_BAD_ENCODING;
 		free (uri->pin_value);
@@ -1603,14 +1632,14 @@ parse_module_query (const char *name_start, const char *name_end,
 	assert (start <= end);
 
 	if (str_range_equal ("module-name", name_start, name_end)) {
-		value = p11_url_decode (start, end, P11_URL_WHITESPACE, NULL);
+		value = decode_text (start, end, NULL);
 		if (value == NULL)
 			return P11_KIT_URI_BAD_ENCODING;
 		free (uri->module_name);
 		uri->module_name = (char*)value;
 		return 1;
 	} else if (str_range_equal ("module-path", name_start, name_end)) {
-		value = p11_url_decode (start, end, P11_URL_WHITESPACE, NULL);
+		value = decode_text (start, end, NULL);
 		if (value == NULL)
 			return P11_KIT_URI_BAD_ENCODING;
 		free (uri->module_path);
@@ -1645,7 +1674,7 @@ parse_vendor_query (const char *name_start, const char *name_end,
 		return P11_KIT_URI_UNEXPECTED;
 	}
 
-	value = p11_url_decode (start, end, P11_URL_WHITESPACE, NULL);
+	value = decode_text (start, end, NULL);
 	if (value == NULL) {
 		free (name);
 		return P11_KIT_URI_BAD_ENCODING;
