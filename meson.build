@@ -314,6 +314,7 @@ endforeach
 functions = [
   'asprintf',
   'basename',
+  'explicit_bzero',
   'memdup',
   'reallocarray',
   'secure_getenv',
@@ -365,6 +366,10 @@ conf.set10('HAVE_DECL_ASPRINTF',
 
 conf.set10('HAVE_DECL_VASPRINTF',
            cc.has_header_symbol('stdio.h', 'vasprintf',
+                                prefix: '#define _GNU_SOURCE'))
+
+conf.set10('HAVE_DECL_EXPLICIT_BZERO',
+           cc.has_header_symbol('string.h', 'explicit_bzero',
                                 prefix: '#define _GNU_SOURCE'))
 
 conf.set10('HAVE_DECL_REALLOCARRAY',

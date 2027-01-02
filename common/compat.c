@@ -566,6 +566,21 @@ reallocarray (void *ptr,
 
 #endif /* HAVE_MEMDUP */
 
+#ifndef HAVE_EXPLICIT_BZERO
+
+void
+explicit_bzero (void *data,
+                size_t length)
+{
+	/* volatile, so that the compiler does not drop the writes */
+	volatile unsigned char *p = data;
+
+	while (length-- > 0)
+		*p++ = 0;
+}
+
+#endif /* HAVE_EXPLICIT_BZERO */
+
 #ifndef HAVE_STRCONCAT
 
 #include <stdarg.h>

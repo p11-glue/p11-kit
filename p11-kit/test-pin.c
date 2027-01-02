@@ -294,6 +294,28 @@ test_pin_ref_unref (void)
 	p11_kit_pin_unref (check);
 }
 
+static void
+destroy_buffer (void *buffer)
+{
+	/* The caller owns the buffer, so it is not cleared */
+	assert (memcmp (buffer, "crack of lies", 13) == 0);
+	((unsigned char *)buffer)[0] = '!';
+}
+
+static void
+test_pin_buffer_unmodified (void)
+{
+	unsigned char buffer[] = "crack of lies";
+	P11KitPin *pin;
+
+	pin = p11_kit_pin_new_for_buffer (buffer, 13, destroy_buffer);
+	assert_ptr_not_null (pin);
+	p11_kit_pin_unref (pin);
+
+	assert_num_eq ('!', buffer[0]);
+	assert (memcmp (buffer + 1, "rack of lies", 12) == 0);
+}
+
 int
 main (int argc,
       char *argv[])
@@ -308,6 +330,7 @@ main (int argc,
 	p11_test (test_pin_file, "/pin/test_pin_file");
 	p11_test (test_pin_file_large, "/pin/test_pin_file_large");
 	p11_test (test_pin_ref_unref, "/pin/test_pin_ref_unref");
+	p11_test (test_pin_buffer_unmodified, "/pin/test_pin_buffer_unmodified");
 
 	return p11_test_run (argc, argv);
 }

@@ -65,6 +65,18 @@ test_strndup (void)
 
 #endif
 
+static void
+test_explicit_bzero (void)
+{
+	char data[] = "secret";
+
+	explicit_bzero (data + 1, 0);
+	assert_str_eq (data, "secret");
+
+	explicit_bzero (data + 1, 4);
+	assert (memcmp (data, "s\0\0\0\0t", 7) == 0);
+}
+
 #ifdef OS_UNIX
 
 /* These tests do not work under ASan, as it spawns another
@@ -178,6 +190,7 @@ main (int argc,
 #ifndef HAVE_STRNDUP
 	p11_test (test_strndup, "/compat/strndup");
 #endif
+	p11_test (test_explicit_bzero, "/compat/explicit_bzero");
 #ifdef OS_UNIX
 	/* These tests do not work under ASan, as it spawns another
 	 * process with setuid bit set.
