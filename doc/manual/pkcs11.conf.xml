@@ -181,7 +181,8 @@ remote: |ssh user@remote p11-kit remote /path/to/module.so
 		<term><option>log-calls:</option></term>
 		<listitem>
 			<para>Set to <literal>yes</literal> to write a log to stderr of all the
-			calls into the module. This is only supported for managed modules.</para>
+			calls into the module. This is only supported for managed modules. PINs are
+			not included in the log, but other sensitive data, such as plaintext, may be.</para>
 
 			<para>This argument is optional and defaults to <literal>no</literal>.</para>
 		</listitem>
@@ -237,7 +238,8 @@ remote: |ssh user@remote p11-kit remote /path/to/module.so
 		<listitem>
 			<para>Set to <literal>yes</literal> to write a log to stderr of all the
 			calls into all configured modules. This is only supported for managed
-			modules.</para>
+			modules. PINs are not included in the log, but other sensitive data,
+			such as plaintext, may be.</para>
 
 			<para>This argument is optional.</para>
 		</listitem>

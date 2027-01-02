@@ -47,7 +47,6 @@
 
 #include <assert.h>
 #include <stdarg.h>
-#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -595,30 +594,6 @@ p11_attr_clear (CK_ATTRIBUTE *attr)
 	attr->pValue = NULL;
 }
 
-static void
-buffer_append_printf (p11_buffer *buffer,
-                      const char *format,
-                      ...) GNUC_PRINTF(2, 3);
-
-static void
-buffer_append_printf (p11_buffer *buffer,
-                      const char *format,
-                      ...)
-{
-	char *string;
-	va_list va;
-
-	va_start (va, format);
-	if (vasprintf (&string, format, va) < 0) {
-		va_end (va);
-		return_if_reached ();
-	}
-	va_end (va);
-
-	p11_buffer_add (buffer, string, -1);
-	free (string);
-}
-
 static bool
 attribute_is_ulong_of_type (const CK_ATTRIBUTE *attr,
                             CK_ULONG type)
@@ -830,7 +805,7 @@ format_class (p11_buffer *buffer,
 	if (string != NULL)
 		p11_buffer_add (buffer, string, -1);
 	else
-		buffer_append_printf (buffer, "0x%08lX", klass);
+		p11_buffer_append_printf (buffer, "0x%08lX", klass);
 }
 
 static void
@@ -841,7 +816,7 @@ format_assertion_type (p11_buffer *buffer,
 	if (string != NULL)
 		p11_buffer_add (buffer, string, -1);
 	else
-		buffer_append_printf (buffer, "0x%08lX", type);
+		p11_buffer_append_printf (buffer, "0x%08lX", type);
 }
 
 static void
@@ -852,7 +827,7 @@ format_key_type (p11_buffer *buffer,
 	if (string != NULL)
 		p11_buffer_add (buffer, string, -1);
 	else
-		buffer_append_printf (buffer, "0x%08lX", type);
+		p11_buffer_append_printf (buffer, "0x%08lX", type);
 }
 
 static void
@@ -863,7 +838,7 @@ format_certificate_type (p11_buffer *buffer,
 	if (string != NULL)
 		p11_buffer_add (buffer, string, -1);
 	else
-		buffer_append_printf (buffer, "0x%08lX", type);
+		p11_buffer_append_printf (buffer, "0x%08lX", type);
 }
 
 static void
@@ -874,7 +849,7 @@ format_trust_value (p11_buffer *buffer,
 	if (string != NULL)
 		p11_buffer_add (buffer, string, -1);
 	else
-		buffer_append_printf (buffer, "0x%08lX", trust);
+		p11_buffer_append_printf (buffer, "0x%08lX", trust);
 }
 
 static void
@@ -883,9 +858,9 @@ format_certificate_category (p11_buffer *buffer,
 {
 	const char *string = p11_constant_name (p11_constant_categories, category);
 	if (string != NULL)
-		buffer_append_printf (buffer, "%lu (%s)", category, string);
+		p11_buffer_append_printf (buffer, "%lu (%s)", category, string);
 	else
-		buffer_append_printf (buffer, "%lu", category);
+		p11_buffer_append_printf (buffer, "%lu", category);
 }
 
 static void
@@ -896,7 +871,7 @@ format_attribute_type (p11_buffer *buffer,
 	if (string != NULL)
 		p11_buffer_add (buffer, string, -1);
 	else
-		buffer_append_printf (buffer, "CKA_0x%08lX", type);
+		p11_buffer_append_printf (buffer, "CKA_0x%08lX", type);
 }
 
 static void
@@ -925,11 +900,11 @@ format_some_bytes (p11_buffer *buffer,
 		else if (ch >= 32 && ch < 127)
 			p11_buffer_add (buffer, &ch, 1);
 		else
-			buffer_append_printf (buffer, "\\x%02x", ch);
+			p11_buffer_append_printf (buffer, "\\x%02x", ch);
 	}
 
 	if (i < length)
-		buffer_append_printf (buffer, "...");
+		p11_buffer_append_printf (buffer, "...");
 	p11_buffer_add (buffer, "\"", 1);
 }
 
@@ -942,7 +917,7 @@ p11_attr_format (p11_buffer *buffer,
 	format_attribute_type (buffer, attr->type);
 	p11_buffer_add (buffer, " = ", -1);
 	if (attr->ulValueLen == CKA_INVALID) {
-		buffer_append_printf (buffer, "(-1) INVALID");
+		p11_buffer_append_printf (buffer, "(-1) INVALID");
 	} else if (attribute_is_ulong_of_type (attr, CKA_CLASS)) {
 		format_class (buffer, *((CK_OBJECT_CLASS *)attr->pValue));
 	} else if (attribute_is_ulong_of_type (attr, CKA_X_ASSERTION_TYPE)) {
@@ -956,9 +931,9 @@ p11_attr_format (p11_buffer *buffer,
 	} else if (attribute_is_trust_value (attr)) {
 		format_trust_value (buffer, *((CK_TRUST *)attr->pValue));
 	} else if (attribute_is_sensitive (attr, klass)) {
-		buffer_append_printf (buffer, "(%lu) NOT-PRINTED", attr->ulValueLen);
+		p11_buffer_append_printf (buffer, "(%lu) NOT-PRINTED", attr->ulValueLen);
 	} else {
-		buffer_append_printf (buffer, "(%lu) ", attr->ulValueLen);
+		p11_buffer_append_printf (buffer, "(%lu) ", attr->ulValueLen);
 		format_some_bytes (buffer, attr->pValue, attr->ulValueLen);
 	}
 	p11_buffer_add (buffer, " }", -1);
@@ -979,7 +954,7 @@ p11_attrs_format (p11_buffer *buffer,
 	if (!p11_attrs_findn_ulong (attrs, CKA_CLASS, count, &klass))
 		klass = CKA_INVALID;
 
-	buffer_append_printf (buffer, "(%d) [", count);
+	p11_buffer_append_printf (buffer, "(%d) [", count);
 	for (i = 0; i < count; i++) {
 		if (first)
 			p11_buffer_add (buffer, " ", 1);

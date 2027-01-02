@@ -40,6 +40,7 @@
 
 #include <assert.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
@@ -195,4 +196,23 @@ p11_buffer_add (p11_buffer *buffer,
 	at = p11_buffer_append (buffer, length);
 	return_if_fail (at != NULL);
 	memcpy (at, data, length);
+}
+
+void
+p11_buffer_append_printf (p11_buffer *buffer,
+                          const char *format,
+                          ...)
+{
+	char *string;
+	va_list va;
+
+	va_start (va, format);
+	if (vasprintf (&string, format, va) < 0) {
+		va_end (va);
+		return_if_reached ();
+	}
+	va_end (va);
+
+	p11_buffer_add (buffer, string, -1);
+	free (string);
 }

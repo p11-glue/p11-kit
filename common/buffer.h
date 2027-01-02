@@ -81,6 +81,10 @@ void             p11_buffer_add              (p11_buffer *buffer,
                                               const void *data,
                                               ssize_t length);
 
+void             p11_buffer_append_printf    (p11_buffer *buffer,
+                                              const char *format,
+                                              ...) GNUC_PRINTF (2, 3);
+
 #define          p11_buffer_fail(buf) \
 	((buf)->flags |= P11_BUFFER_FAILED)
 
