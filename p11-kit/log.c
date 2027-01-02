@@ -330,6 +330,18 @@ log_byte_array (p11_buffer *buf,
 }
 
 static void
+log_pin (p11_buffer *buf,
+         const char *pref,
+         const char *name,
+         CK_UTF8CHAR_PTR pin,
+         CK_ULONG num)
+{
+	/* Never the PIN itself, only whether there is one and its length */
+	p11_buffer_append_printf (buf, "%s%s = (%lu) %s\n", pref, name, num,
+	                          pin == NULL ? "NOTHING" : "NOT-PRINTED");
+}
+
+static void
 log_info (p11_buffer *buf,
           const char *pref,
           const char *name,
@@ -907,6 +919,9 @@ flush_buffer (p11_buffer *buf)
 #define IN_INIT_ARGS(a) \
 		log_pInitArgs (&_buf, LIN, #a, a, CKR_OK);
 
+#define IN_PIN(a, n) \
+		log_pin (&_buf, LIN, #a, a, n);
+
 #define IN_POINTER(a) \
 		log_pointer (&_buf, LIN, #a, a, CKR_OK);
 
@@ -1091,7 +1106,7 @@ log_C_InitToken (CK_X_FUNCTION_LIST *self,
 {
 	BEGIN_CALL (InitToken)
 		IN_SLOT_ID (slotID)
-		IN_BYTE_ARRAY (pPin, ulPinLen)
+		IN_PIN (pPin, ulPinLen)
 		IN_SPACE_STRING (pLabel, 32)
 	PROCESS_CALL ((self, slotID, pPin, ulPinLen, pLabel))
 	DONE_CALL
@@ -1184,7 +1199,7 @@ log_C_InitPIN (CK_X_FUNCTION_LIST *self,
 {
 	BEGIN_CALL (InitPIN)
 		IN_SESSION (hSession)
-		IN_BYTE_ARRAY (pPin, ulPinLen)
+		IN_PIN (pPin, ulPinLen)
 	PROCESS_CALL ((self, hSession, pPin, ulPinLen))
 	DONE_CALL
 }
@@ -1199,8 +1214,8 @@ log_C_SetPIN (CK_X_FUNCTION_LIST *self,
 {
 	BEGIN_CALL (SetPIN)
 		IN_SESSION (hSession)
-		IN_BYTE_ARRAY (pOldPin, ulOldLen)
-		IN_BYTE_ARRAY (pNewPin, ulNewLen);
+		IN_PIN (pOldPin, ulOldLen)
+		IN_PIN (pNewPin, ulNewLen);
 	PROCESS_CALL ((self, hSession, pOldPin, ulOldLen, pNewPin, ulNewLen))
 	DONE_CALL
 }
@@ -1246,7 +1261,7 @@ log_C_Login (CK_X_FUNCTION_LIST *self,
 	BEGIN_CALL (Login)
 		IN_SESSION (hSession)
 		IN_USER_TYPE (userType)
-		IN_BYTE_ARRAY (pPin, ulPinLen);
+		IN_PIN (pPin, ulPinLen);
 	PROCESS_CALL ((self, hSession, userType, pPin, ulPinLen))
 	DONE_CALL
 }
@@ -1949,7 +1964,7 @@ log_C_LoginUser (CK_X_FUNCTION_LIST *self,
 	BEGIN_CALL (LoginUser)
 		IN_SESSION (session)
 		IN_USER_TYPE (user_type)
-		IN_BYTE_ARRAY (pin, pin_len)
+		IN_PIN (pin, pin_len)
 		IN_BYTE_ARRAY (username, username_len)
 	PROCESS_CALL ((self, session, user_type, pin, pin_len, username, username_len))
 

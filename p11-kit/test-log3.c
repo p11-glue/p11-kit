@@ -48,6 +48,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef OS_UNIX
+#include <unistd.h>
+#endif
 
 static CK_FUNCTION_LIST_PTR
 setup_mock_module (CK_SESSION_HANDLE *session)
@@ -97,6 +100,75 @@ teardown_mock_module (CK_FUNCTION_LIST_PTR module)
 /* Bring in all the mock module tests */
 #include "test-mock.c"
 
+#ifdef OS_UNIX
+
+static void
+test_pin_not_logged (void)
+{
+	CK_FUNCTION_LIST_3_0_PTR module;
+	CK_SESSION_HANDLE session = 0;
+	CK_RV init_token, init_pin, set_pin, login, login_user, no_pin;
+	char output[4096];
+	size_t length;
+	FILE *file;
+	int saved;
+
+	module = (CK_FUNCTION_LIST_3_0_PTR)setup_mock_module (&session);
+
+	file = tmpfile ();
+	assert_ptr_not_null (file);
+	saved = dup (STDERR_FILENO);
+	assert (saved >= 0);
+
+	/* No assertions while stderr is redirected */
+	fflush (stderr);
+	dup2 (fileno (file), STDERR_FILENO);
+	p11_log_output = true;
+
+	no_pin = (module->C_Login) (session, CKU_USER, NULL, 0);
+	login = (module->C_Login) (session, CKU_USER, (CK_UTF8CHAR_PTR)"booo", 4);
+	(module->C_Logout) (session);
+	login_user = (module->C_LoginUser) (session, CKU_USER, (CK_UTF8CHAR_PTR)"booo", 4,
+	                                    (CK_UTF8CHAR_PTR)"yeah", 4);
+	set_pin = (module->C_SetPIN) (session, (CK_UTF8CHAR_PTR)"booo", 4,
+	                              (CK_UTF8CHAR_PTR)"TEST PIN", 8);
+	init_pin = (module->C_InitPIN) (session, (CK_UTF8CHAR_PTR)"TEST PIN", 8);
+	init_token = (module->C_InitToken) (MOCK_SLOT_ONE_ID, (CK_UTF8CHAR_PTR)"TEST PIN", 8,
+	                                    (CK_UTF8CHAR_PTR)"TEST LABEL                      ");
+
+	p11_log_output = false;
+	fflush (stderr);
+	dup2 (saved, STDERR_FILENO);
+	close (saved);
+
+	rewind (file);
+	length = fread (output, 1, sizeof (output) - 1, file);
+	output[length] = '\0';
+	fclose (file);
+
+	assert_num_eq (no_pin, CKR_PIN_INCORRECT);
+	assert_num_eq (login, CKR_OK);
+	assert_num_eq (login_user, CKR_OK);
+	assert_num_eq (set_pin, CKR_OK);
+	assert_num_eq (init_pin, CKR_OK);
+	assert_num_eq (init_token, CKR_OK);
+
+	assert (strstr (output, "booo") == NULL);
+	assert (strstr (output, "TEST PIN") == NULL);
+
+	assert_ptr_not_null (strstr (output, "  IN: pPin = (0) NOTHING\n"));
+	assert_ptr_not_null (strstr (output, "  IN: pPin = (4) NOT-PRINTED\n"));
+	assert_ptr_not_null (strstr (output, "  IN: pin = (4) NOT-PRINTED\n"));
+	assert_ptr_not_null (strstr (output, "  IN: username = (4) \"yeah\"\n"));
+	assert_ptr_not_null (strstr (output, "  IN: pOldPin = (4) NOT-PRINTED\n"));
+	assert_ptr_not_null (strstr (output, "  IN: pNewPin = (8) NOT-PRINTED\n"));
+	assert_ptr_not_null (strstr (output, "  IN: pPin = (8) NOT-PRINTED\n"));
+
+	teardown_mock_module ((CK_FUNCTION_LIST_PTR)module);
+}
+
+#endif /* OS_UNIX */
+
 static const CK_VERSION test_version_three = {CRYPTOKI_VERSION_MAJOR, CRYPTOKI_VERSION_MINOR};
 
 int
@@ -107,6 +179,9 @@ main (int argc,
 	mock_module_init ();
 
 	test_mock_add_tests ("/log3", &test_version_three);
+#ifdef OS_UNIX
+	p11_test (test_pin_not_logged, "/log3/test_pin_not_logged");
+#endif
 
 	p11_kit_be_quiet ();
 	p11_log_output = false;
