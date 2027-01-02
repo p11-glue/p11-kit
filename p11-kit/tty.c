@@ -73,6 +73,6 @@ p11_pin_tty_callback (const char *pin_source,
 
  cleanup:
 	free (prompt);
-	memset (buf, 0, sizeof(buf));
+	explicit_bzero (buf, sizeof(buf));
 	return pin;
 }

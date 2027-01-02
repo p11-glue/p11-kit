@@ -238,6 +238,8 @@ fi
 
 # These are thngs we can work around
 AC_CHECK_FUNCS([asprintf vasprintf vsnprintf])
+AC_CHECK_FUNCS([explicit_bzero])
+AC_CHECK_DECLS([explicit_bzero], [], [], [[#include <string.h>]])
 AC_CHECK_DECLS([asprintf, vasprintf], [], [], [[#include <stdio.h>]])
 
 AC_CHECK_LIB(intl, dgettext)

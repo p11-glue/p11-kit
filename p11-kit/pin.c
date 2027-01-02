@@ -453,9 +453,9 @@ p11_kit_pin_file_callback (const char *pin_source,
                            void *callback_data)
 {
 	const size_t block = 1024;
-	unsigned char *buffer;
-	unsigned char *memory;
-	size_t used, allocated;
+	unsigned char buffer[4096];
+	P11KitPin *pin = NULL;
+	size_t used = 0;
 	int error = 0;
 	int fd;
 	int res;
@@ -470,26 +470,13 @@ p11_kit_pin_file_callback (const char *pin_source,
 	if (fd == -1)
 		return NULL;
 
-	buffer = NULL;
-	used = 0;
-	allocated = 0;
-
 	for (;;) {
-		if (used + block > 4096) {
+		if (used + block > sizeof (buffer)) {
 			error = EFBIG;
 			break;
 		}
-		if (used + block > allocated) {
-			memory = realloc (buffer, used + block);
-			if (memory == NULL) {
-				error = ENOMEM;
-				break;
-			}
-			buffer = memory;
-			allocated = used + block;
-		}
 
-		res = read (fd, buffer + used, allocated - used);
+		res = read (fd, buffer + used, sizeof (buffer) - used);
 		if (res < 0) {
 			if (errno == EAGAIN)
 				continue;
@@ -504,13 +491,15 @@ p11_kit_pin_file_callback (const char *pin_source,
 
 	close (fd);
 
-	if (error != 0) {
-		free (buffer);
-		errno = error;
-		return NULL;
-	}
+	if (error == 0)
+		pin = p11_kit_pin_new (buffer, used);
 
-	return p11_kit_pin_new_for_buffer (buffer, used, free);
+	explicit_bzero (buffer, used);
+
+	if (error != 0)
+		errno = error;
+
+	return pin;
 }
 
 /**
@@ -524,6 +513,9 @@ struct p11_kit_pin {
 	unsigned char *buffer;
 	size_t length;
 	p11_kit_pin_destroy_func destroy;
+
+	/* Whether buffer is our own copy, to be cleared before destroy */
+	bool clear;
 };
 
 /**
@@ -552,6 +544,7 @@ p11_kit_pin_new (const unsigned char *value, size_t length)
 	memcpy (copy, value, length);
 	pin = p11_kit_pin_new_for_buffer (copy, length, free);
 	return_val_if_fail (pin != NULL, NULL);
+	pin->clear = true;
 
 	return pin;
 }
@@ -697,6 +690,8 @@ p11_kit_pin_unref (P11KitPin *pin)
 	p11_unlock ();
 
 	if (last) {
+		if (pin->clear)
+			explicit_bzero (pin->buffer, pin->length);
 		if (pin->destroy)
 			(pin->destroy) (pin->buffer);
 		free (pin);

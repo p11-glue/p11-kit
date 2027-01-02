@@ -307,6 +307,13 @@ void *     reallocarray     (void *ptr,
 
 #endif /* HAVE_REALLOCARRAY */
 
+#if defined HAVE_DECL_EXPLICIT_BZERO && !HAVE_DECL_EXPLICIT_BZERO
+
+void       explicit_bzero   (void *data,
+                             size_t length);
+
+#endif /* HAVE_DECL_EXPLICIT_BZERO */
+
 #ifdef HAVE_STDBOOL_H
 #include <stdbool.h>
 #else
